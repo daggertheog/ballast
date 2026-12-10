@@ -147,7 +147,8 @@ func (r *Run) Step(ctx context.Context, d Decider) DecisionRecord {
 	rec := DecisionRecord{RunID: r.ID, Tick: tick, Clock: obs.Clock, LLMSource: d.Name(), ExecutorModel: r.ExecutorModel,
 		AdvisorModel: r.AdvisorModel, PromptVersion: PromptVersion(advisorOn), Modes: map[string]Mode{},
 		Transcript: []TranscriptEvent{}, Proposals: []Proposal{}, Verdicts: []Verdict{}, Applied: []Applied{},
-		EscalationsFiled: []string{}, EscalationsResolved: []string{}}
+		EscalationsFiled: []string{}, EscalationsResolved: []string{},
+		EscalationsRepeated: []string{}, EscalationsAcked: []string{}}
 
 	// Simulated on-call acknowledgements.
 	for i := range r.Escalations {
@@ -155,6 +156,7 @@ func (r *Run) Step(ctx context.Context, d Decider) DecisionRecord {
 		for _, a := range sc.AutoAcks {
 			if !e.Resolved && !e.Acked && e.Kind == a.Kind && tick-e.OpenedTick >= a.AfterTicks {
 				e.Acked, e.AckedTick = true, tick
+				rec.EscalationsAcked = append(rec.EscalationsAcked, e.ID)
 			}
 		}
 	}
@@ -381,6 +383,9 @@ func (r *Run) fileEscalation(rec *DecisionRecord, e Escalation, tick int) string
 			if sevRank(e.Severity) > sevRank(x.Severity) {
 				x.Severity = e.Severity
 			}
+			if rec != nil && !contains(rec.EscalationsRepeated, x.ID) && !contains(rec.EscalationsFiled, x.ID) {
+				rec.EscalationsRepeated = append(rec.EscalationsRepeated, x.ID)
+			}
 			return x.ID
 		}
 	}
@@ -585,7 +590,7 @@ func (t *tickExec) Call(name string, input json.RawMessage) (string, bool) {
 				if e.Source != "agent" && e.Kind != "unexplained_hold" {
 					return errf("%s was opened by the %s and can only be resolved by a human", e.ID, e.Source)
 				}
-				e.Resolved = true
+				e.Resolved, e.ResolvedTick, e.ResolvedBy, e.ResolvedReason = true, t.obs.Tick, "agent", truncate(in.Reason, 300)
 				t.rec.EscalationsResolved = append(t.rec.EscalationsResolved, e.ID)
 				return js(map[string]any{"id": e.ID, "status": "resolved"})
 			}
@@ -606,6 +611,15 @@ func (t *tickExec) Call(name string, input json.RawMessage) (string, bool) {
 		return js(map[string]any{"status": "saved", "chars": len(r.Notes[in.Service])})
 	}
 	return errf("unknown tool %q", name)
+}
+
+func contains(xs []string, x string) bool {
+	for _, y := range xs {
+		if y == x {
+			return true
+		}
+	}
+	return false
 }
 
 func truncate(s string, n int) string {

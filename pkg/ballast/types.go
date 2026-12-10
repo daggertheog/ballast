@@ -141,6 +141,9 @@ type Escalation struct {
 	Acked           bool   `json:"acked"`
 	AckedTick       int    `json:"acked_tick,omitempty"`
 	Resolved        bool   `json:"resolved"`
+	ResolvedTick    int    `json:"resolved_tick,omitempty"`
+	ResolvedBy      string `json:"resolved_by,omitempty"`
+	ResolvedReason  string `json:"resolved_reason,omitempty"`
 }
 
 // TranscriptEvent is one step of the model's tick, for the decision record.
@@ -194,6 +197,10 @@ type DecisionRecord struct {
 	Applied             []Applied         `json:"applied"`
 	EscalationsFiled    []string          `json:"escalations_filed"`
 	EscalationsResolved []string          `json:"escalations_resolved"`
+	// EscalationsRepeated are open escalations re-raised this tick (deduplicated).
+	EscalationsRepeated []string `json:"escalations_repeated"`
+	// EscalationsAcked are escalations a human acknowledged this tick.
+	EscalationsAcked []string `json:"escalations_acked"`
 	Fallback            Fallback          `json:"fallback"`
 	Usage               Usage             `json:"usage"`
 	OutcomeOfPrevious   string            `json:"outcome_of_previous"`

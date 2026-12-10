@@ -85,7 +85,8 @@ type Escalation = {id: string, service: string, kind: string,
   severity: "info"|"warn"|"page", summary: string, evidence: string,
   suggested_action: string, source: "agent"|"guard"|"controller",
   opened_tick: number, last_tick: number, count: number,
-  acked: boolean, resolved: boolean}
+  acked: boolean, acked_tick?: number, resolved: boolean,
+  resolved_tick?: number, resolved_by?: string, resolved_reason?: string}
 
 type DecisionRecord = {
   run_id: string, tick: number, clock: string, llm_source: string,
@@ -94,6 +95,7 @@ type DecisionRecord = {
   transcript: TranscriptEvent[],
   proposals: Proposal[], verdicts: Verdict[], applied: Applied[],
   escalations_filed: string[], escalations_resolved: string[],
+  escalations_repeated: string[], escalations_acked: string[],
   fallback: {used: boolean, reason: string},
   usage: {input_tokens: number, output_tokens: number, cache_read_tokens: number,
           latency_ms: number, advisor_consults: number},

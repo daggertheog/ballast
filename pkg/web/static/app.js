@@ -578,6 +578,34 @@
     box.innerHTML = h;
   }
 
+  // Tick -> wall clock, from the baseline series (4 sub-steps per tick).
+  function clockOfTick(t) {
+    const s = S.run && S.run.baseline && S.run.baseline.series;
+    if (!s) return '';
+    const i = s.tick.indexOf(t);
+    return i >= 0 ? s.clock[i] : '';
+  }
+  function tickLabel(t) { const c = clockOfTick(t); return 'tick ' + t + (c ? ' (' + c.slice(0, 5) + ')' : ''); }
+  // One line per lifecycle event: opened, repeated, acknowledged, resolved.
+  function escTimeline(e) {
+    // Events in time order; repeats are deduplicated into one entry at their last tick.
+    const ev = [{ t: e.opened_tick, o: 0, h: '<span class="ev opened">escalated ' + esc(tickLabel(e.opened_tick)) + ' by ' + esc(e.source) + '</span>' }];
+    if (e.acked) ev.push({ t: e.acked_tick, o: 1, h: '<span class="ev acked">acknowledged by on-call ' + esc(tickLabel(e.acked_tick)) + '</span>' });
+    if (e.count > 1) ev.push({ t: e.last_tick, o: 2, h: '<span class="ev repeated">re-raised ' + esc(e.count - 1) + '× (deduplicated, no new page), last ' + esc(tickLabel(e.last_tick)) + '</span>' });
+    if (e.resolved) ev.push({ t: e.resolved_tick, o: 3, h: '<span class="ev resolved">resolved ' + esc(tickLabel(e.resolved_tick)) + ' by ' + esc(e.resolved_by || 'agent') +
+      (e.resolved_reason ? ': ' + esc(e.resolved_reason) : '') + '</span>' });
+    else ev.push({ t: Infinity, o: 4, h: '<span class="ev still-open">still open' + (S.done ? ' at end of run' : '') + '</span>' });
+    ev.sort((x, y) => (x.t - y.t) || (x.o - y.o));
+    return ev.map((x) => x.h).join('<span class="sep">→</span>');
+  }
+  function escKind(id) { const e = (S.escalations || []).find((x) => x.id === id); return e ? e.kind + (e.service ? ' · ' + e.service : '') : ''; }
+  function escBadges(rec) {
+    const b = (ids, cls, verb) => (ids || []).map((id) =>
+      '<span class="badge esc-' + cls + '" title="' + esc(escKind(id)) + '">' + verb + ' ' + esc(id) + '</span>').join('');
+    return b(rec.escalations_filed, 'filed', 'escalated') + b(rec.escalations_repeated, 'repeated', 're-raised') +
+      b(rec.escalations_acked, 'acked', 'acked') + b(rec.escalations_resolved, 'resolved', 'resolved');
+  }
+
   function renderEscalations() {
     const list = (S.escalations || []).slice();
     const box = $('escalations');
@@ -594,8 +622,9 @@
         '<span class="svc">' + esc(e.service) + '</span><span class="kind">' + esc(e.kind) + '</span>' +
         '<span class="badge neutral">' + esc(e.source) + '</span>' + state +
         (e.count > 1 ? '<span class="badge neutral">×' + esc(e.count) + '</span>' : '') +
-        '<span class="right">ticks ' + esc(e.opened_tick) + (e.last_tick !== e.opened_tick ? '–' + esc(e.last_tick) : '') + '</span></div>' +
+        '<span class="right">' + esc(e.id) + '</span></div>' +
         '<div class="summary">' + esc(e.summary) + '</div>' +
+        '<div class="esc-timeline">' + escTimeline(e) + '</div>' +
         (e.evidence ? '<div class="meta"><b>Evidence:</b> ' + esc(e.evidence) + '</div>' : '') +
         (e.suggested_action ? '<div class="meta"><b>Suggested:</b> ' + esc(e.suggested_action) + '</div>' : '') +
         '</div>';
@@ -635,6 +664,7 @@
       (hasError ? '<span class="badge strike">error</span>' : '') +
       '<span class="badge neutral">' + verdicts.length + ' verdict' + (verdicts.length === 1 ? '' : 's') + '</span>' +
       (strikes ? '<span class="badge strike">' + strikes + ' strike' + (strikes === 1 ? '' : 's') + '</span>' : '') +
+      escBadges(rec) +
       '<span class="acts">' + acts + '</span></summary><div class="rec-body"></div>';
     el.addEventListener('toggle', () => {
       const body = el.querySelector('.rec-body');
@@ -708,7 +738,8 @@
           '</td><td class="num">' + fmt(p.max) + '</td><td>' + esc(p.rationale) + '</td><td>' + esc(p.expected_effect) + '</td></tr>').join('') || '<tr><td colspan="6" class="empty">none</td></tr>') +
         '</tbody></table>';
       const f = rec.escalations_filed || [], r = rec.escalations_resolved || [];
-      if (f.length || r.length) h += '<div class="kv" style="margin-top:10px"><span>escalations filed <b>' + esc(f.join(', ') || '—') + '</b></span><span>resolved <b>' + esc(r.join(', ') || '—') + '</b></span></div>';
+      const rp = rec.escalations_repeated || [], ak = rec.escalations_acked || [];
+      if (f.length || r.length || rp.length || ak.length) h += '<div class="kv" style="margin-top:10px"><span>escalated <b>' + esc(f.join(', ') || '—') + '</b></span><span>re-raised <b>' + esc(rp.join(', ') || '—') + '</b></span><span>acknowledged <b>' + esc(ak.join(', ') || '—') + '</b></span><span>resolved <b>' + esc(r.join(', ') || '—') + '</b></span></div>';
       return h;
     }
     return '<pre class="box">' + esc(json(rec)) + '</pre>';
