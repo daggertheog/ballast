@@ -188,9 +188,28 @@ func (c *Cluster) capacity(cx context.Context) ballast.ClusterObs {
 			out.AllocatableCPU += float64(n.Status.Allocatable.Cpu().MilliValue()) / 1000
 		}
 	}
-	pods, err := c.kube.CoreV1().Pods("").List(cx, metav1.ListOptions{FieldSelector: "status.phase!=Succeeded,status.phase!=Failed"})
-	if err == nil {
-		for _, p := range pods.Items {
+	// Cluster-wide pod read is opt-in (it exposes every pod spec in the cluster).
+	// Without it, count the watched namespaces and say so.
+	var items []corev1.Pod
+	opts := metav1.ListOptions{FieldSelector: "status.phase!=Succeeded,status.phase!=Failed"}
+	if pods, err := c.kube.CoreV1().Pods("").List(cx, opts); err == nil {
+		items = pods.Items
+	} else {
+		seen := map[string]bool{}
+		var nss []string
+		for _, s := range c.cfg.Services {
+			if !seen[s.Namespace] {
+				seen[s.Namespace] = true
+				nss = append(nss, s.Namespace)
+				if pods, err := c.kube.CoreV1().Pods(s.Namespace).List(cx, opts); err == nil {
+					items = append(items, pods.Items...)
+				}
+			}
+		}
+		out.Scope = "pods in watched namespaces (" + strings.Join(nss, ", ") + ")"
+	}
+	{
+		for _, p := range items {
 			if p.Status.Phase == corev1.PodPending && !scheduled(p) {
 				out.PendingPods++
 				continue

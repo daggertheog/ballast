@@ -78,6 +78,9 @@ type ClusterObs struct {
 	RequestedCPU   float64 `json:"requested_cpu"`
 	FreeCPU        float64 `json:"free_cpu"`
 	PendingPods    int     `json:"pending_pods"`
+	// Scope is empty when every pod in the cluster was counted. Otherwise it says
+	// what was counted (least-privilege installs see only watched namespaces).
+	Scope string `json:"scope,omitempty"`
 }
 
 // Observation is a full snapshot at the start of a tick.

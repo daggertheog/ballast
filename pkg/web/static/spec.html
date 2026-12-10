@@ -67,7 +67,7 @@ kubectl -n ballast-system logs deploy/ballast -f   # one JSON decision record pe
       </table>
 
       <h2>What the controller can touch</h2>
-      <p>RBAC from the chart: scale the listed Deployments, manage HPAs it created (it refuses to edit HPAs it does not own), read pods, logs, pod metrics and nodes, and write its own state ConfigMap. It cannot write this config, so the model cannot widen its own envelope.</p>
+      <p>RBAC from the chart, least privilege: no access to Secrets anywhere. It can scale and read only the Deployments listed here, update only their <code>ballast-&lt;deployment&gt;</code> HPAs, list pods and read pod logs and pod metrics in watched namespaces, list nodes, and update only its own state ConfigMap. It cannot read or write this config, so the model cannot widen its own envelope. Cluster-wide pod read, for exact capacity, is opt-in (<code>capacity.clusterWidePodRead</code>).</p>
       <p class="muted">Status: the in-cluster controller and chart are new; the website demo runs the same controller against the simulator.</p>
     </div>
   </div>

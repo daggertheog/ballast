@@ -53,8 +53,21 @@ kubectl -n ballast-system logs deploy/ballast -f   # one JSON decision record pe
 
 Requires metrics-server; Prometheus is optional (`prometheus.*` values). Per watched Deployment, Ballast owns an HPA
 `ballast-<deployment>` and rewrites its min/max each tick; the HPA is the fast loop, so if Ballast stops, the last band stays in force.
-It refuses to touch an HPA it didn't create. RBAC: scale Deployments, manage its own HPAs, read pods/logs/pod metrics in
-watched namespaces; read nodes/pods cluster-wide; write only its own state ConfigMap. It cannot write its config (the envelope).
+It refuses to touch an HPA it didn't create.
+
+RBAC is least privilege, checked with `kubectl auth can-i` on kind:
+
+| Can | Cannot |
+|---|---|
+| get + update scale on the listed Deployments only (by name) | read any Secret, in any namespace |
+| get/update only `ballast-<deployment>` HPAs; create HPAs | touch any other Deployment or HPA, patch/delete anything |
+| list pods, read pod logs and pod metrics in watched namespaces | list pods outside watched namespaces (unless `capacity.clusterWidePodRead=true`) |
+| list nodes (allocatable CPU) | exec into pods, create pods, use the node proxy |
+| get/update its own state ConfigMap; create ConfigMaps | read or write its config (the envelope); it's mounted read-only |
+
+Kubernetes can't limit `create` or pod/log access by name, so those are namespace-wide: put watched services in
+their own namespaces if neighbours have sensitive logs. Without cluster-wide pod read, free CPU counts only watched
+namespaces; the model is told it's an upper bound.
 New services default to `mode: shadow`.
 
 Smoke test (kind, php-apache sample under a busybox load loop): under load the agent held 8 pods at ~52% CPU; after the load

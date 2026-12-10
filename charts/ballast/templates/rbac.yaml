@@ -5,7 +5,9 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels: {{- include "ballast.labels" . | nindent 4 }}
 ---
-# Cluster-wide, read-only: capacity (nodes, pod requests).
+# Cluster-wide, read-only: node allocatable CPU. Reading every pod in the cluster
+# (for exact requested CPU) is opt-in via capacity.clusterWidePodRead, because pod
+# specs can carry plain-text env values from any namespace.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -13,8 +15,13 @@ metadata:
   labels: {{- include "ballast.labels" . | nindent 4 }}
 rules:
   - apiGroups: [""]
-    resources: [nodes, pods]
-    verbs: [get, list]
+    resources: [nodes]
+    verbs: [list]
+  {{- if .Values.capacity.clusterWidePodRead }}
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -37,6 +44,7 @@ rules:
     resources: [configmaps]
     resourceNames: [{{ .Release.Name }}-state]
     verbs: [get, update]
+  # Create can't be limited by name in Kubernetes RBAC; it grants no read access.
   - apiGroups: [""]
     resources: [configmaps]
     verbs: [create]
@@ -54,7 +62,10 @@ subjects:
 {{- range $ns := splitList "," (include "ballast.namespaces" .) }}
 {{- if $ns }}
 ---
-# Watched namespace {{ $ns }}: scale Deployments, manage Ballast's HPAs, read pods, logs and pod metrics.
+# Watched namespace {{ $ns }}: only the listed Deployments and their Ballast HPAs.
+{{- $deps := list }}
+{{- range $root.Values.services }}{{ if eq .namespace $ns }}{{ $deps = append $deps .deployment }}{{ end }}{{ end }}
+{{- $deps = $deps | uniq }}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -64,19 +75,31 @@ metadata:
 rules:
   - apiGroups: [apps]
     resources: [deployments]
+    resourceNames: {{ $deps | toJson }}
     verbs: [get]
   - apiGroups: [apps]
     resources: [deployments/scale]
+    resourceNames: {{ $deps | toJson }}
     verbs: [get, update]
   - apiGroups: [autoscaling]
     resources: [horizontalpodautoscalers]
-    verbs: [get, create, update]
+    resourceNames: [{{ range $i, $d := $deps }}{{ if $i }}, {{ end }}ballast-{{ $d }}{{ end }}]
+    verbs: [get, update]
+  # Create can't be limited by name; the controller only ever creates ballast-<deployment>.
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [create]
+  # Pod names are generated, so these can't be limited by name: put watched services in
+  # their own namespaces if other workloads there have sensitive logs.
   - apiGroups: [""]
-    resources: [pods, pods/log]
-    verbs: [get, list]
+    resources: [pods]
+    verbs: [list]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
   - apiGroups: [metrics.k8s.io]
     resources: [pods]
-    verbs: [get, list]
+    verbs: [list]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

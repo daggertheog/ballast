@@ -48,6 +48,13 @@ services: []
 #      cpu_per_pod: 0.5
 #    profile: "Owner notes for the agent: dependencies, startup time, known patterns."
 
+# Least privilege by default. Ballast never reads Secrets. With this off it reads node
+# allocatable CPU cluster-wide and pod requests only in watched namespaces; the model is
+# told free CPU is then an upper bound. Turn on for exact cluster capacity, at the cost
+# of read access to every pod spec in the cluster.
+capacity:
+  clusterWidePodRead: false
+
 resources:
   requests: { cpu: 50m, memory: 64Mi }
   limits: { memory: 256Mi }

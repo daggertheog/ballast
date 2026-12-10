@@ -128,6 +128,9 @@ func (r *Run) BuildPrompt(obs Observation) string {
 	}
 	c := obs.Cluster
 	fmt.Fprintf(&b, "- cluster: allocatable_cpu=%.1f requested_cpu=%.1f free_cpu=%.1f pending_pods=%d\n", c.AllocatableCPU, c.RequestedCPU, c.FreeCPU, c.PendingPods)
+	if c.Scope != "" {
+		fmt.Fprintf(&b, "  note: requested_cpu and pending_pods count only %s, so free_cpu is an upper bound; pending pods in watched services are the reliable sign the cluster is full\n", c.Scope)
+	}
 
 	b.WriteString("\n## Seasonality (peak rps by hour, past 7 days; call get_metric_history for detail)\n")
 	hour := 0
