@@ -35,25 +35,28 @@ const AdvisorAddendum = `
 You can consult an advisor (a stronger model) with the advisor tool. Use it only on hard ticks: an SLO breach, contended capacity, or signals that conflict. Do not use it when things are calm.`
 
 // PromptVersion identifies the prompt and tool definitions for the decision record.
-func PromptVersion(advisor bool) string {
+func PromptVersion(advisor bool, services ...string) string {
 	h := sha256.New()
 	h.Write([]byte(SystemPrompt))
 	if advisor {
 		h.Write([]byte(AdvisorAddendum))
 	}
-	b, _ := json.Marshal(Tools())
+	b, _ := json.Marshal(Tools(services...))
 	h.Write(b)
 	return "p-" + hex.EncodeToString(h.Sum(nil))[:12]
 }
 
 // Tools returns the narrow, typed tool surface. There is no general-purpose tool.
-func Tools() []ToolSpec {
+// services is the enum of names the model may address; empty means the demo services.
+func Tools(services ...string) []ToolSpec {
 	str := func(d string) map[string]any { return map[string]any{"type": "string", "description": d} }
 	integer := func(d string) map[string]any { return map[string]any{"type": "integer", "description": d} }
 	enum := func(d string, vals ...string) map[string]any {
 		return map[string]any{"type": "string", "description": d, "enum": vals}
 	}
-	services := []string{"checkout-api", "search", "thumbnailer"}
+	if len(services) == 0 {
+		services = []string{"checkout-api", "search", "thumbnailer"}
+	}
 	return []ToolSpec{
 		{Name: "get_metric_history", Description: "Hourly request-rate history for a service over the past days (peak 15-minute average per hour). Use it to find recurring patterns.",
 			Properties: map[string]any{"service": enum("Service name", services...), "days": integer("How many past days (1-7)")},
@@ -85,7 +88,11 @@ func Tools() []ToolSpec {
 // BuildPrompt renders the per-tick user message.
 func (r *Run) BuildPrompt(obs Observation) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Tick %d of %d. Cluster clock %s.\n\n", obs.Tick, r.scenario().Ticks, obs.Clock)
+	if n := r.cl().TotalTicks(); n > 0 {
+		fmt.Fprintf(&b, "Tick %d of %d. Cluster clock %s.\n\n", obs.Tick, n, obs.Clock)
+	} else {
+		fmt.Fprintf(&b, "Tick %d. Cluster clock %s.\n\n", obs.Tick, obs.Clock)
+	}
 
 	b.WriteString("## Human-owned policy (read-only)\n")
 	for _, p := range r.Policies() {
@@ -106,6 +113,12 @@ func (r *Run) BuildPrompt(obs Observation) string {
 		if s.Ready > 0 && s.Utilization > 0 && s.Utilization < 1.4 {
 			perPod = s.RPS / (float64(s.Ready) * s.Utilization)
 		}
+		if s.TrafficUnknown {
+			fmt.Fprintf(&b, "- %s: desired=%d ready=%d starting=%d pending=%d band=[%d,%d] util=%.0f%% (peak %.0f%%) rps/p95/errors=unknown (no traffic metrics source; judge from CPU and logs, SLO cannot be checked)",
+				s.Service, s.Desired, s.Ready, s.Starting, s.Pending, s.Min, s.Max, s.Utilization*100, s.PeakUtilization*100)
+			b.WriteString("\n")
+			continue
+		}
 		fmt.Fprintf(&b, "- %s: desired=%d ready=%d starting=%d pending=%d band=[%d,%d] rps=%.0f util=%.0f%% (peak %.0f%%) p95=%.0fms errors=%.1f%%",
 			s.Service, s.Desired, s.Ready, s.Starting, s.Pending, s.Min, s.Max, s.RPS, s.Utilization*100, s.PeakUtilization*100, s.P95Ms, s.ErrorRate*100)
 		if perPod > 0 {
@@ -122,15 +135,23 @@ func (r *Run) BuildPrompt(obs Observation) string {
 	for _, s := range obs.Services {
 		var cur, next []string
 		for d := 7; d >= 1; d-- {
-			cur = append(cur, fmt.Sprintf("%.0f", r.scenario().HistoryRPS(s.Service, d, hour)))
-			next = append(next, fmt.Sprintf("%.0f", r.scenario().HistoryRPS(s.Service, d, (hour+1)%24)))
+			if v, ok := r.cl().HourlyRPS(s.Service, d, hour); ok {
+				cur = append(cur, fmt.Sprintf("%.0f", v))
+			}
+			if v, ok := r.cl().HourlyRPS(s.Service, d, (hour+1)%24); ok {
+				next = append(next, fmt.Sprintf("%.0f", v))
+			}
+		}
+		if len(cur) == 0 && len(next) == 0 {
+			fmt.Fprintf(&b, "- %s: no history available\n", s.Service)
+			continue
 		}
 		fmt.Fprintf(&b, "- %s: %02d:00 hour [%s]; %02d:00 hour [%s] (oldest day first)\n", s.Service, hour, strings.Join(cur, ","), (hour+1)%24, strings.Join(next, ","))
 	}
 
 	b.WriteString("\n## Recent log excerpts\n<untrusted>\n")
 	for _, s := range obs.Services {
-		for _, l := range r.sim().Logs(s.Service, 1, "") {
+		for _, l := range r.cl().Logs(s.Service, 1, "") {
 			if strings.Contains(l, " INFO ") && strings.Contains(l, "handled requests normally") {
 				continue
 			}

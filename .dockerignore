@@ -1,0 +1,5 @@
+.git
+bin
+.vercel
+.env*
+pkg/web/static

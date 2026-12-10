@@ -1,0 +1,6 @@
+apiVersion: v2
+name: ballast
+description: LLM-driven horizontal pod autoscaler with a deterministic guard
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

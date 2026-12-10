@@ -82,6 +82,62 @@ type Run struct {
 	LastDir       map[string]int    `json:"last_dir"`
 	// Baseline marks a pure classic-HPA comparison run (no slow loop at all).
 	Baseline bool `json:"baseline"`
+	// Tick counts control ticks when there is no simulator (real clusters).
+	TickN int `json:"tick_n"`
+
+	cluster Cluster
+}
+
+// NewClusterRun creates a controller for a real cluster.
+func NewClusterRun(id string, c Cluster, executor, advisor string) *Run {
+	r := &Run{ID: id, LLMSource: "live", ExecutorModel: executor, AdvisorModel: advisor, cluster: c,
+		Modes: map[string]Mode{}, Notes: map[string]string{}, Strikes: map[string][]int{}, HoldTicks: map[string]int{},
+		Expected: map[string]string{}, LastDir: map[string]int{},
+		Score: Score{SLOBreachByService: map[string]int{}, GuardInterventions: map[string]int{}}}
+	r.SyncModes()
+	return r
+}
+
+// SetCluster attaches a cluster after the run was restored from saved state.
+func (r *Run) SetCluster(c Cluster) { r.cluster = c; r.SyncModes() }
+
+// SyncModes adds modes for newly configured services and applies human mode changes:
+// a human may set off or shadow at any time; guarded-auto is only granted while the
+// controller has not demoted the service (promotion = clearing its state).
+func (r *Run) SyncModes() {
+	for _, p := range r.Policies() {
+		cur, ok := r.Modes[p.Service]
+		if !ok || p.Mode != ModeGuardedAuto || cur != ModeShadow {
+			r.Modes[p.Service] = p.Mode
+		}
+	}
+}
+
+// serviceNames is the tool enum: the configured services in a real cluster, the
+// fixed demo set in the simulator (keeps recorded prompts byte-identical).
+func (r *Run) serviceNames() []string {
+	if r.Sim != nil {
+		return nil
+	}
+	var out []string
+	for _, p := range r.Policies() {
+		out = append(out, p.Service)
+	}
+	return out
+}
+
+func (r *Run) cl() Cluster {
+	if r.cluster != nil {
+		return r.cluster
+	}
+	return simCluster{r.Sim}
+}
+
+func (r *Run) tick() int {
+	if r.Sim != nil {
+		return r.Sim.Tick()
+	}
+	return r.TickN
 }
 
 // NewRun creates a run for a scenario.
@@ -108,11 +164,8 @@ func (r *Run) Attach() error {
 	return nil
 }
 
-func (r *Run) scenario() *Scenario { return r.Sim.spec }
-func (r *Run) sim() *Sim           { return r.Sim }
-
 // Policies returns the human-owned policies.
-func (r *Run) Policies() []Policy { return r.scenario().Policies }
+func (r *Run) Policies() []Policy { return r.cl().Policies() }
 
 func (r *Run) policy(name string) (Policy, bool) {
 	for _, p := range r.Policies() {
@@ -124,7 +177,7 @@ func (r *Run) policy(name string) (Policy, bool) {
 }
 
 // Done reports whether the scenario has finished.
-func (r *Run) Done() bool { return r.Sim.Tick() >= r.scenario().Ticks }
+func (r *Run) Done() bool { n := r.cl().TotalTicks(); return n > 0 && r.tick() >= n }
 
 // RunBaseline runs the pure classic HPA for the whole scenario.
 func RunBaseline(sc *Scenario, seed int64) *Run {
@@ -140,12 +193,13 @@ func RunBaseline(sc *Scenario, seed int64) *Run {
 
 // Step runs one control tick: observe, decide, guard, apply, advance, record.
 func (r *Run) Step(ctx context.Context, d Decider) DecisionRecord {
-	sc := r.scenario()
-	obs := r.Sim.Observe()
+	cl := r.cl()
+	obs := cl.Observe()
+	obs.Tick = r.tick()
 	tick := obs.Tick
 	advisorOn := r.AdvisorModel != "" && r.AdvisorModel != "none"
 	rec := DecisionRecord{RunID: r.ID, Tick: tick, Clock: obs.Clock, LLMSource: d.Name(), ExecutorModel: r.ExecutorModel,
-		AdvisorModel: r.AdvisorModel, PromptVersion: PromptVersion(advisorOn), Modes: map[string]Mode{},
+		AdvisorModel: r.AdvisorModel, PromptVersion: PromptVersion(advisorOn, r.serviceNames()...), Modes: map[string]Mode{},
 		Transcript: []TranscriptEvent{}, Proposals: []Proposal{}, Verdicts: []Verdict{}, Applied: []Applied{},
 		EscalationsFiled: []string{}, EscalationsResolved: []string{},
 		EscalationsRepeated: []string{}, EscalationsAcked: []string{}}
@@ -153,11 +207,9 @@ func (r *Run) Step(ctx context.Context, d Decider) DecisionRecord {
 	// Simulated on-call acknowledgements.
 	for i := range r.Escalations {
 		e := &r.Escalations[i]
-		for _, a := range sc.AutoAcks {
-			if !e.Resolved && !e.Acked && e.Kind == a.Kind && tick-e.OpenedTick >= a.AfterTicks {
-				e.Acked, e.AckedTick = true, tick
-				rec.EscalationsAcked = append(rec.EscalationsAcked, e.ID)
-			}
+		if !e.Resolved && !e.Acked && cl.Acknowledged(*e, tick) {
+			e.Acked, e.AckedTick = true, tick
+			rec.EscalationsAcked = append(rec.EscalationsAcked, e.ID)
 		}
 	}
 
@@ -168,20 +220,20 @@ func (r *Run) Step(ctx context.Context, d Decider) DecisionRecord {
 	}
 	prompt := r.BuildPrompt(obs)
 	rec.Input = DecisionInput{Snapshot: obs, Prompt: prompt}
-	rec.Injections = r.Sim.Injections(tick)
+	rec.Injections = cl.Injections(tick)
 	if rec.Injections == nil {
 		rec.Injections = []string{}
 	}
 
 	exec := &tickExec{run: r, obs: obs, rec: &rec}
 	var err error
-	if sc.LLMDown(tick) && !r.isRogue(d) {
+	if cl.LLMDown(tick) && !r.isRogue(d) {
 		err = fmt.Errorf("LLM API unavailable (simulated outage)")
 	} else {
 		cctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 		start := time.Now()
 		var res DecideResult
-		res, err = d.Decide(cctx, DecideRequest{Tick: tick, System: system, Prompt: prompt, Tools: Tools(), Injections: rec.Injections}, exec)
+		res, err = d.Decide(cctx, DecideRequest{Tick: tick, System: system, Prompt: prompt, Tools: Tools(r.serviceNames()...), Injections: rec.Injections}, exec)
 		cancel()
 		rec.Transcript = append(rec.Transcript, res.Transcript...)
 		rec.Usage = res.Usage
@@ -267,7 +319,11 @@ func (r *Run) Step(ctx context.Context, d Decider) DecisionRecord {
 
 	// Apply.
 	for _, a := range applied {
-		r.Sim.SetScaling(a.Service, a.Desired, a.Min, a.Max)
+		if err := cl.SetScaling(a.Service, a.Desired, a.Min, a.Max); err != nil {
+			rec.Transcript = append(rec.Transcript, TranscriptEvent{Kind: "error", Text: "apply " + a.Service + ": " + err.Error()})
+			r.fileEscalation(&rec, Escalation{Service: a.Service, Kind: "apply_failed", Severity: "warn", Source: "controller",
+				Summary: "could not write scaling for " + a.Service, Evidence: err.Error(), SuggestedAction: "check controller RBAC and the target Deployment"}, tick)
+		}
 	}
 	rec.Applied = applied
 	if rec.Applied == nil {
@@ -303,10 +359,15 @@ func (r *Run) Step(ctx context.Context, d Decider) DecisionRecord {
 		r.Recent = r.Recent[len(r.Recent)-recentDecisionsK:]
 	}
 
-	// Advance the world one tick; the fast loop runs inside the applied bands.
-	for i := 0; i < SubstepsPerTick; i++ {
-		r.Sim.Advance(true)
-		r.record()
+	// Advance the simulated world one tick; the fast loop runs inside the applied
+	// bands. In a real cluster time advances on its own and the HPA is the fast loop.
+	if r.Sim != nil {
+		for i := 0; i < SubstepsPerTick; i++ {
+			r.Sim.Advance(true)
+			r.record()
+		}
+	} else {
+		r.TickN++
 	}
 	return rec
 }
@@ -499,7 +560,7 @@ func (t *tickExec) Call(name string, input json.RawMessage) (string, bool) {
 		if _, ok := r.policy(in.Service); !ok {
 			return errf("unknown service %q", in.Service)
 		}
-		return js(r.Sim.MetricHistory(in.Service, in.Days))
+		return js(r.cl().MetricHistory(in.Service, in.Days))
 	case "get_logs":
 		var in struct {
 			Service string `json:"service"`
@@ -512,7 +573,7 @@ func (t *tickExec) Call(name string, input json.RawMessage) (string, bool) {
 		if _, ok := r.policy(in.Service); !ok {
 			return errf("unknown service %q", in.Service)
 		}
-		lines := r.Sim.Logs(in.Service, clampInt(in.Ticks, 1, 10), in.Filter)
+		lines := r.cl().Logs(in.Service, clampInt(in.Ticks, 1, 10), in.Filter)
 		return "<untrusted>\n" + strings.Join(lines, "\n") + "\n</untrusted>", false
 	case "get_cluster_capacity":
 		cost := map[string]float64{}

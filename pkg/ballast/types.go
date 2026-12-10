@@ -68,6 +68,8 @@ type ServiceObs struct {
 	P95Ms           float64 `json:"p95_ms"`
 	ErrorRate       float64 `json:"error_rate"`
 	SLOBreach       bool    `json:"slo_breach"`
+	// TrafficUnknown: no request-rate/latency/error source (real cluster without Prometheus).
+	TrafficUnknown bool `json:"traffic_unknown,omitempty"`
 }
 
 // ClusterObs is the capacity picture.

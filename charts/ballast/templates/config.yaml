@@ -1,0 +1,16 @@
+# Human-owned configuration. The controller's RBAC cannot modify this ConfigMap.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-config
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "ballast.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+    interval_seconds: {{ .Values.intervalSeconds }}
+    executor_model: {{ .Values.executorModel | quote }}
+    advisor_model: {{ .Values.advisorModel | quote }}
+    state_config_map: {{ .Release.Name }}-state
+    acknowledged_escalations: {{ .Values.acknowledgedEscalations | toJson }}
+    prometheus: {{ .Values.prometheus | toJson }}
+    services: {{ .Values.services | toJson }}

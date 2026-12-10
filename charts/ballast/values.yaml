@@ -1,0 +1,53 @@
+image:
+  repository: ghcr.io/daggertheog/ballast-controller
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+# Anthropic API key. Prefer an existing Secret (key: ANTHROPIC_API_KEY).
+# Without a key the controller runs the classic fallback on every tick.
+anthropic:
+  existingSecret: ""
+  apiKey: ""
+
+# Optional: POST each new escalation as JSON to this URL (PagerDuty/Slack relay etc.).
+escalationWebhook: ""
+
+intervalSeconds: 60
+executorModel: claude-haiku-5-5
+advisorModel: claude-opus-4-8      # "none" to disable; claude-opus-5-5 returns encrypted advice
+
+# Escalation ids the on-call has acknowledged (co-signs holds / lifts the load floor).
+acknowledgedEscalations: []
+
+# Optional Prometheus for request rate, latency, errors and history. Queries are
+# templates; {{namespace}} and {{deployment}} are substituted per service.
+prometheus:
+  url: ""
+  rps: ""
+  p95_ms: ""
+  error_rate: ""
+
+# Watched services. The policy is the human-owned envelope the guard enforces; the
+# controller cannot edit this config (RBAC). New services default to shadow mode:
+# trust is granted explicitly by setting mode: guarded-auto.
+services: []
+#  - name: checkout-api
+#    namespace: shop
+#    deployment: checkout-api
+#    policy:
+#      tier: critical            # critical | standard | sheddable
+#      mode: guarded-auto        # off | shadow | guarded-auto
+#      hard_floor: 3
+#      hard_ceiling: 40
+#      target_utilization: 0.6
+#      floor_target_utilization: 0.9
+#      max_scale_down_fraction: 0.3
+#      hold_budget_ticks: 3
+#      slo_latency_ms: 300
+#      slo_error_rate: 0.02
+#      cpu_per_pod: 0.5
+#    profile: "Owner notes for the agent: dependencies, startup time, known patterns."
+
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits: { memory: 256Mi }

@@ -1,0 +1,17 @@
+Ballast is running in {{ .Release.Namespace }}.
+
+Decision records (one JSON line per tick):
+  kubectl -n {{ .Release.Namespace }} logs deploy/{{ .Release.Name }} -f
+
+HPAs Ballast manages (min/max rewritten every tick):
+  kubectl get hpa -A -l app.kubernetes.io/managed-by=ballast
+
+Controller state (notes, strikes, escalations, modes):
+  kubectl -n {{ .Release.Namespace }} get configmap {{ .Release.Name }}-state -o jsonpath='{.data.state\.json}'
+
+Acknowledge an escalation: add its id to acknowledgedEscalations and `helm upgrade`.
+Promote a demoted service: delete the state ConfigMap entry, or set mode and `helm upgrade`.
+{{- if not (or .Values.anthropic.existingSecret .Values.anthropic.apiKey) }}
+
+WARNING: no Anthropic key configured; every tick uses the classic fallback.
+{{- end }}

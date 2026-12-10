@@ -39,6 +39,28 @@ BALLAST_PASSWORD=... go run ./cmd/ballast-server # demo UI on :8080
 
 `recorded` replays real Claude output captured with `-record` (tool calls, text, advisor advice, and the exact per-tick prompt). It is fast only because no model is called: the guard, controller and simulator run live on replay. Each replayed decision record carries `replay.prompt_matches`, which is false if today's code would build a different prompt than the model saw.
 
+## Install on Kubernetes (Helm)
+
+```sh
+docker build -t <registry>/ballast-controller:0.1.0 . && docker push <registry>/ballast-controller:0.1.0
+kubectl create ns ballast-system
+kubectl -n ballast-system create secret generic ballast-anthropic --from-literal=ANTHROPIC_API_KEY=...
+helm install ballast charts/ballast -n ballast-system \
+  --set image.repository=<registry>/ballast-controller --set anthropic.existingSecret=ballast-anthropic \
+  -f my-services.yaml          # see charts/ballast/values.yaml, or the site's "Example spec" tab
+kubectl -n ballast-system logs deploy/ballast -f   # one JSON decision record per tick
+```
+
+Requires metrics-server; Prometheus is optional (`prometheus.*` values). Per watched Deployment, Ballast owns an HPA
+`ballast-<deployment>` and rewrites its min/max each tick; the HPA is the fast loop, so if Ballast stops, the last band stays in force.
+It refuses to touch an HPA it didn't create. RBAC: scale Deployments, manage its own HPAs, read pods/logs/pod metrics in
+watched namespaces; read nodes/pods cluster-wide; write only its own state ConfigMap. It cannot write its config (the envelope).
+New services default to `mode: shadow`.
+
+Smoke test (kind, php-apache sample under a busybox load loop): under load the agent held 8 pods at ~52% CPU; after the load
+stopped, the guard's load floor and step limit took it 8 → 6 → 4 → 2 → 1 over four ticks; state (notes, escalations, tick) survived
+a controller restart.
+
 ## Layout
 
 | Path | What |
@@ -54,6 +76,7 @@ BALLAST_PASSWORD=... go run ./cmd/ballast-server # demo UI on :8080
 
 ## Honest limitations
 
-- The Kubernetes adapter (`ClusterPort` against client-go, ConfigMap state, PromQL metrics) is designed (design doc §7) but not built in this prototype; everything runs against the simulator.
+- The Kubernetes install is smoke-tested on a local kind cluster only (one CPU-bound sample app, no Prometheus). Single replica, no leader election. Acks and promotions are done by editing Helm values, not a UI.
+- Without Prometheus, request rate, latency and errors are reported to the model as unknown and SLO rules can't fire; only CPU and logs drive decisions.
 - Live model behaviour varies run to run. Tests assert safety bounds, not wins. `ballast eval -llm live` reports what happened.
 - Simulator physics are simple by design; numbers compare controllers on the same world, not real clusters.
