@@ -71,7 +71,8 @@ func Handler(cfg Config) http.Handler {
 	mux.HandleFunc("GET /login", s.file(static, "login.html", false))
 	mux.HandleFunc("GET /llms.txt", s.llms)
 	mux.HandleFunc("GET /api/openapi.json", s.openapi)
-	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(static))))
+	mux.HandleFunc("GET /app.js", s.asset(static, "app.js", "text/javascript; charset=utf-8"))
+	mux.HandleFunc("GET /style.css", s.asset(static, "style.css", "text/css; charset=utf-8"))
 
 	// Authenticated pages.
 	mux.HandleFunc("GET /{$}", s.file(static, "index.html", true))
@@ -158,6 +159,18 @@ func (s *server) file(static fs.FS, name string, needAuth bool) http.HandlerFunc
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write(b)
+	}
+}
+
+func (s *server) asset(static fs.FS, name, ctype string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		b, err := fs.ReadFile(static, name)
+		if err != nil {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", ctype)
 		w.Write(b)
 	}
 }
