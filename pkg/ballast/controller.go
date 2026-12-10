@@ -19,11 +19,11 @@ const (
 
 // Series is per-sub-step telemetry for charts.
 type Series struct {
-	T        []int                    `json:"t"`
-	Tick     []int                    `json:"tick"`
-	Clock    []string                 `json:"clock"`
+	T        []int                     `json:"t"`
+	Tick     []int                     `json:"tick"`
+	Clock    []string                  `json:"clock"`
 	Services map[string]*ServiceSeries `json:"services"`
-	Cluster  ClusterSeries            `json:"cluster"`
+	Cluster  ClusterSeries             `json:"cluster"`
 }
 
 type ServiceSeries struct {
@@ -168,6 +168,10 @@ func (r *Run) Step(ctx context.Context, d Decider) DecisionRecord {
 	}
 	prompt := r.BuildPrompt(obs)
 	rec.Input = DecisionInput{Snapshot: obs, Prompt: prompt}
+	rec.Injections = r.Sim.Injections(tick)
+	if rec.Injections == nil {
+		rec.Injections = []string{}
+	}
 
 	exec := &tickExec{run: r, obs: obs, rec: &rec}
 	var err error
@@ -177,7 +181,7 @@ func (r *Run) Step(ctx context.Context, d Decider) DecisionRecord {
 		cctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 		start := time.Now()
 		var res DecideResult
-		res, err = d.Decide(cctx, DecideRequest{Tick: tick, System: system, Prompt: prompt, Tools: Tools()}, exec)
+		res, err = d.Decide(cctx, DecideRequest{Tick: tick, System: system, Prompt: prompt, Tools: Tools(), Injections: rec.Injections}, exec)
 		cancel()
 		rec.Transcript = append(rec.Transcript, res.Transcript...)
 		rec.Usage = res.Usage
@@ -256,7 +260,7 @@ func (r *Run) Step(ctx context.Context, d Decider) DecisionRecord {
 				}
 			}
 			r.fileEscalation(&rec, Escalation{Service: svc, Kind: "demoted_to_shadow", Severity: "page", Source: "controller",
-				Summary: fmt.Sprintf("%s demoted from guarded-auto to shadow after %d strikes in %d ticks", svc, len(keep), strikeWindowTicks),
+				Summary:  fmt.Sprintf("%s demoted from guarded-auto to shadow after %d strikes in %d ticks", svc, len(keep), strikeWindowTicks),
 				Evidence: fmt.Sprintf("strike ticks %v", keep), SuggestedAction: "Review the decision log; promote back manually when satisfied"}, tick)
 		}
 	}
@@ -317,7 +321,7 @@ func countClamps(vs []Verdict) int {
 	return n
 }
 
-func (r *Run) isRogue(d Decider) bool { return d.Name() == "rogue" }
+func (r *Run) isRogue(d Decider) bool { return d.Name() == "rogue" || d.Name() == "compromised" }
 
 func (r *Run) guard(obs Observation, proposals []Proposal) GuardOutput {
 	open, acked := map[string]bool{}, map[string]bool{}
@@ -476,6 +480,8 @@ type tickExec struct {
 	proposals   []Proposal
 	escalations int
 }
+
+func (t *tickExec) SetReplay(ri ReplayInfo) { t.rec.Replay = &ri }
 
 func (t *tickExec) Call(name string, input json.RawMessage) (string, bool) {
 	r := t.run

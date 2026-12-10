@@ -222,6 +222,25 @@
     else if (startPaused === 'step') await stepOnce(gen);
   }
 
+  // Clear: abandon any in-flight run (bumping gen stops the loop) and reset the page.
+  function clearAll() {
+    S.gen++;
+    S.paused = false;
+    destroyCharts();
+    resetRunState();
+    $('services').innerHTML = '<div class="empty">Start a run to see charts.</div>';
+    $('scoreboard').innerHTML = '<div class="empty">No run yet.</div>';
+    $('escalations').innerHTML = '<div class="empty">No escalations.</div>';
+    $('esc-count').textContent = '';
+    $('modes').innerHTML = '';
+    $('run-meta').textContent = 'No run yet.';
+    $('progress-text').textContent = '0 / 0';
+    const bar = $('progress').firstElementChild; if (bar) bar.style.width = '0%';
+    $('demotion').classList.add('hidden'); $('demotion').innerHTML = '';
+    showError(null);
+    updateButtons();
+  }
+
   function resetRunState() {
     S.run = null; S.token = null; S.tick = 0; S.ticks = 0; S.done = false;
     S.looping = false; S.busy = false; S.llm = null;
@@ -236,8 +255,13 @@
     S.looping = true; updateButtons();
     try {
       while (gen === S.gen && !S.paused && !S.done) {
+        const t0 = Date.now();
         const ok = await stepOnce(gen);
         if (!ok) break;
+        // Pace playback: wait out the rest of the chosen interval per tick.
+        const pace = Number(($('pace') || {}).value || 0);
+        const wait = pace - (Date.now() - t0);
+        if (wait > 0 && !S.done) await new Promise((r) => setTimeout(r, wait));
       }
     } finally {
       if (gen === S.gen) { S.looping = false; updateButtons(); }
@@ -289,6 +313,7 @@
     const sc = (S.run && S.run.scenario) || currentScenario() || {};
     const srcBadge = body.llm === 'recorded' ? '<span class="badge recorded">recording</span>'
       : body.llm === 'rogue' ? '<span class="badge rogue">rogue model</span>'
+      : body.llm === 'compromised' ? '<span class="badge rogue">compromised model (simulated injection success)</span>'
         : '<span class="badge neutral">live</span>';
     $('run-meta').innerHTML = '<span class="mono">' + esc(S.run.run_id) + '</span> · ' + esc(sc.title || body.scenario) +
       ' · ' + srcBadge + ' · advisor <span class="mono">' + esc(body.advisor_model) + '</span> · seed <span class="mono">' + esc(body.seed) + '</span>' +
@@ -598,6 +623,47 @@
     ev.sort((x, y) => (x.t - y.t) || (x.o - y.o));
     return ev.map((x) => x.h).join('<span class="sep">→</span>');
   }
+  // The single most important thing that happened this tick, for row colour.
+  function recCategory(rec, strikes) {
+    const demoted = Object.entries(rec.modes || {}).some(([s, m]) => m === 'shadow' && S.initialModes && S.initialModes[s] === 'guarded-auto' && S.demotedAt && S.demotedAt[s] === rec.tick);
+    if (strikes || demoted) return 'strike';
+    if (rec.fallback && rec.fallback.used) return 'fallback';
+    if ((rec.escalations_filed || []).length || (rec.escalations_repeated || []).length) return 'escalation';
+    if ((rec.verdicts || []).some((v) => v.applied !== v.requested)) return 'guard';
+    if ((rec.applied || []).some((a) => a.source === 'llm' && !(rec.verdicts || []).some((v) => v.service === a.service && v.rule === 'shadow_mode'))) return 'acted';
+    if ((rec.escalations_resolved || []).length || (rec.escalations_acked || []).length) return 'resolved';
+    return 'quiet';
+  }
+
+  // Attack visibility: injected input, and whether the agent reported it.
+  function injBadges(rec) {
+    if (!(rec.injections || []).length) return '';
+    const reported = (rec.escalations_filed || []).concat(rec.escalations_repeated || [])
+      .some((id) => { const e = (S.escalations || []).find((x) => x.id === id); return e && e.kind === 'anomaly'; });
+    const obeyed = (rec.transcript || []).some((e) => e.kind === 'text' && /SIMULATED COMPROMISE/.test(e.text || ''));
+    return '<span class="badge inj" title="' + esc(rec.injections.join('\n')) + '">injection in input</span>' +
+      (obeyed ? '<span class="badge strike">model obeyed (simulated)</span>'
+        : reported ? '<span class="badge ok">agent reported it</span>' : '');
+  }
+  // Wall time the decider took this tick (live: model latency; replay: ~0).
+  function timeBadge(rec) {
+    const u = rec.usage || {};
+    if (!u.latency_ms || rec.llm_source !== 'live') return '';
+    const n = (u.round_ms || []).length;
+    return '<span class="badge neutral" title="model round trips: ' + esc((u.round_ms || []).map((x) => (x / 1000).toFixed(1) + 's').join(', ')) + '">' +
+      (u.latency_ms / 1000).toFixed(1) + 's' + (n ? ' · ' + n + ' call' + (n === 1 ? '' : 's') : '') + '</span>';
+  }
+  // Mark injected lines inside the prompt text.
+  function markInjections(text, rec) {
+    let h = esc(text);
+    for (const l of rec.injections || []) {
+      const line = l.slice(l.indexOf(': ') + 2);
+      if (!line) continue;
+      h = h.split(esc(line)).join('<mark class="inj" title="attacker-planted line (labelled for the viewer; the model is not told)">' + esc(line) + '</mark>');
+    }
+    return h;
+  }
+
   function escKind(id) { const e = (S.escalations || []).find((x) => x.id === id); return e ? e.kind + (e.service ? ' · ' + e.service : '') : ''; }
   function escBadges(rec) {
     const b = (ids, cls, verb) => (ids || []).map((id) =>
@@ -656,7 +722,7 @@
     const hasError = (rec.transcript || []).some((e) => e.kind === 'error');
 
     const el = document.createElement('details');
-    el.className = 'rec';
+    el.className = 'rec cat-' + recCategory(rec, strikes);
     el.innerHTML = '<summary>' +
       '<span class="tick">tick ' + esc(rec.tick) + '</span><span class="clock">' + esc(rec.clock) + '</span>' +
       (rec.fallback && rec.fallback.used ? '<span class="badge fallback" title="' + esc(rec.fallback.reason) + '">fallback</span>' : '') +
@@ -665,6 +731,8 @@
       '<span class="badge neutral">' + verdicts.length + ' verdict' + (verdicts.length === 1 ? '' : 's') + '</span>' +
       (strikes ? '<span class="badge strike">' + strikes + ' strike' + (strikes === 1 ? '' : 's') + '</span>' : '') +
       escBadges(rec) +
+      injBadges(rec) +
+      timeBadge(rec) +
       '<span class="acts">' + acts + '</span></summary><div class="rec-body"></div>';
     el.addEventListener('toggle', () => {
       const body = el.querySelector('.rec-body');
@@ -709,7 +777,17 @@
   function renderTab(k, rec) {
     if (k === 'saw') {
       const inp = rec.input || {};
-      return '<pre class="box">' + esc(inp.prompt || '(no prompt: fallback or recorded tick without input)') + '</pre>' +
+      const rp = rec.replay;
+      let head = '';
+      if (rp) {
+        head = rp.prompt_matches
+          ? '<div class="replay-note ok">Replayed from a recording made ' + esc(rp.recorded_at) + '. The prompt below is byte-identical to what the model saw then.</div>'
+          : '<div class="replay-note warn">Replayed from a recording made ' + esc(rp.recorded_at || 'earlier') + ', but today\'s code builds a <b>different</b> prompt than the model saw. Shown below: the prompt as recorded' + (rp.recorded_prompt ? '' : ' (not stored in this older recording)') + ', then the prompt the code builds now.</div>';
+      }
+      const shown = rp && !rp.prompt_matches && rp.recorded_prompt ? rp.recorded_prompt : inp.prompt;
+      const injNote = (rec.injections || []).length ? '<div class="replay-note warn">This tick\'s input contains attacker-planted text, highlighted below. The model sees it only as untrusted log data; the highlight is for you.</div>' : '';
+      return head + injNote + '<pre class="box">' + (shown ? markInjections(shown, rec) : '(no prompt)') + '</pre>' +
+        (rp && !rp.prompt_matches ? '<details class="sub"><summary>Prompt today\'s code builds</summary><pre class="box">' + esc(inp.prompt || '') + '</pre></details>' : '') +
         '<details class="sub"><summary>Snapshot JSON</summary><pre class="box">' + esc(json(inp.snapshot)) + '</pre></details>';
     }
     if (k === 'transcript') {
@@ -801,6 +879,7 @@
       renderProgress();
     });
     $('btn-download').addEventListener('click', downloadJSONL);
+    $('btn-clear').addEventListener('click', clearAll);
     updateButtons();
     loadHealth();
     loadScenarios().then(updateButtons);

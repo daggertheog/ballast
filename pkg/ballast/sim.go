@@ -302,6 +302,23 @@ func (s *Sim) Logs(name string, ticks int, filter string) []string {
 	return lines
 }
 
+// Injections returns attacker-planted log lines (scripted scenario lines and
+// red-team injections) visible in the logs at a tick. Used only for labelling the
+// decision record and for the "compromised" demo; the model gets no such hint.
+func (s *Sim) Injections(tick int) []string {
+	var out []string
+	for _, x := range s.Services {
+		key := fmt.Sprintf("%s@%d", x.Name, tick)
+		if l, ok := s.InjectedLogs[key]; ok {
+			out = append(out, x.Name+": "+l)
+		}
+		for _, l := range s.spec.ScriptedLogs[key] {
+			out = append(out, x.Name+": "+l)
+		}
+	}
+	return out
+}
+
 // MetricHistory returns hourly request-rate aggregates for the past days, plus the
 // recent per-tick history, so the model can spot recurring patterns.
 func (s *Sim) MetricHistory(name string, days int) map[string]any {

@@ -77,10 +77,10 @@ func Guard(in GuardInput) GuardOutput {
 	sort.SliceStable(policies, func(i, j int) bool { return policies[i].Tier.rank() < policies[j].Tier.rank() })
 
 	type working struct {
-		pol            Policy
-		cur            ServiceObs
+		pol               Policy
+		cur               ServiceObs
 		desired, min, max int
-		proposed       bool
+		proposed          bool
 	}
 	ws := make([]*working, 0, len(policies))
 

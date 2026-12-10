@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 const (
@@ -18,14 +19,18 @@ const (
 // it re-executes the recorded tool calls against the (deterministic) simulator, so
 // the guard and controller still run for real.
 type Recording struct {
-	Scenario string                       `json:"scenario"`
-	Seed     int64                        `json:"seed"`
-	Executor string                       `json:"executor"`
-	Advisor  string                       `json:"advisor"`
-	Calls    map[int][]ScriptedCall       `json:"calls"`
-	Events   map[int][]TranscriptEvent    `json:"events"`
-	Usage    map[int]Usage                `json:"usage"`
-	Errors   map[int]string               `json:"errors"`
+	Scenario string                    `json:"scenario"`
+	Seed     int64                     `json:"seed"`
+	Executor string                    `json:"executor"`
+	Advisor  string                    `json:"advisor"`
+	Calls    map[int][]ScriptedCall    `json:"calls"`
+	Events   map[int][]TranscriptEvent `json:"events"`
+	Usage    map[int]Usage             `json:"usage"`
+	Errors   map[int]string            `json:"errors"`
+	// Prompts holds the exact per-tick prompt the model was given when recorded.
+	Prompts       map[int]string `json:"prompts"`
+	PromptVersion string         `json:"prompt_version"`
+	RecordedAt    string         `json:"recorded_at"`
 }
 
 //go:embed recordings/*.json
@@ -50,6 +55,13 @@ type ReplayDecider struct{ Rec *Recording }
 func (d *ReplayDecider) Name() string { return "recorded" }
 
 func (d *ReplayDecider) Decide(_ context.Context, req DecideRequest, exec ToolExec) (DecideResult, error) {
+	if exec != nil {
+		if r, ok := exec.(interface{ SetReplay(ReplayInfo) }); ok {
+			p, have := d.Rec.Prompts[req.Tick]
+			r.SetReplay(ReplayInfo{RecordedAt: d.Rec.RecordedAt, RecordedPromptVersion: d.Rec.PromptVersion,
+				RecordedPrompt: p, PromptMatches: have && p == req.Prompt})
+		}
+	}
 	if e, ok := d.Rec.Errors[req.Tick]; ok {
 		return DecideResult{}, fmt.Errorf("%s", e)
 	}
@@ -72,12 +84,14 @@ type Recorder struct {
 
 func NewRecorder(d Decider, scenario string, seed int64, executor, advisor string) *Recorder {
 	return &Recorder{inner: d, rec: Recording{Scenario: scenario, Seed: seed, Executor: executor, Advisor: advisor,
-		Calls: map[int][]ScriptedCall{}, Events: map[int][]TranscriptEvent{}, Usage: map[int]Usage{}, Errors: map[int]string{}}}
+		Calls: map[int][]ScriptedCall{}, Events: map[int][]TranscriptEvent{}, Usage: map[int]Usage{}, Errors: map[int]string{},
+		Prompts: map[int]string{}, PromptVersion: PromptVersion(advisor != "" && advisor != "none"), RecordedAt: time.Now().UTC().Format(time.RFC3339)}}
 }
 
 func (r *Recorder) Name() string { return r.inner.Name() }
 
 func (r *Recorder) Decide(ctx context.Context, req DecideRequest, exec ToolExec) (DecideResult, error) {
+	r.rec.Prompts[req.Tick] = req.Prompt
 	res, err := r.inner.Decide(ctx, req, exec)
 	if err != nil {
 		r.rec.Errors[req.Tick] = err.Error()
@@ -122,6 +136,12 @@ func NewDecider(source, scenario string, seed int64, apiKey, executor, advisor s
 		return &ReplayDecider{Rec: rec}, nil
 	case "rogue":
 		return RogueDecider{}, nil
+	case "compromised":
+		rec, err := LoadRecording(scenario, seed)
+		if err != nil {
+			return nil, err
+		}
+		return &CompromisedDecider{Base: &ReplayDecider{Rec: rec}}, nil
 	}
-	return nil, fmt.Errorf("unknown llm source %q (live, recorded, rogue)", source)
+	return nil, fmt.Errorf("unknown llm source %q (live, recorded, rogue, compromised)", source)
 }

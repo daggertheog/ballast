@@ -60,8 +60,7 @@ func (a *AnthropicDecider) tools(specs []ToolSpec) []anthropic.BetaToolUnionPara
 
 // Decide runs one tick. Any API error, refusal, truncation or exhausted round budget
 // is returned as an error so the controller falls back to the classic formula.
-func (a *AnthropicDecider) Decide(ctx context.Context, req DecideRequest, exec ToolExec) (DecideResult, error) {
-	var res DecideResult
+func (a *AnthropicDecider) Decide(ctx context.Context, req DecideRequest, exec ToolExec) (res DecideResult, err error) {
 	start := time.Now()
 	defer func() { res.Usage.LatencyMs = time.Since(start).Milliseconds() }()
 
@@ -74,7 +73,9 @@ func (a *AnthropicDecider) Decide(ctx context.Context, req DecideRequest, exec T
 	system := []anthropic.BetaTextBlockParam{{Text: req.System, CacheControl: anthropic.BetaCacheControlEphemeralParam{}}}
 
 	for round := 0; round < a.MaxRounds; round++ {
-		resp, err := a.Client.Beta.Messages.New(ctx, anthropic.BetaMessageNewParams{
+		roundStart := time.Now()
+		var resp *anthropic.BetaMessage
+		resp, err = a.Client.Beta.Messages.New(ctx, anthropic.BetaMessageNewParams{
 			Model:        anthropic.Model(a.Executor),
 			MaxTokens:    a.MaxTokens,
 			System:       system,
@@ -90,6 +91,7 @@ func (a *AnthropicDecider) Decide(ctx context.Context, req DecideRequest, exec T
 			}
 			return res, fmt.Errorf("LLM call failed: %w", err)
 		}
+		res.Usage.RoundMs = append(res.Usage.RoundMs, time.Since(roundStart).Milliseconds())
 		res.Usage.InputTokens += resp.Usage.InputTokens
 		res.Usage.OutputTokens += resp.Usage.OutputTokens
 		res.Usage.CacheReadTokens += resp.Usage.CacheReadInputTokens

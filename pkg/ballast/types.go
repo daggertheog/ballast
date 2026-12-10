@@ -34,18 +34,18 @@ const (
 // Policy is the human-owned envelope for one service. The model can read it
 // (it is in the prompt) but no tool can write it.
 type Policy struct {
-	Service               string  `json:"service"`
-	Tier                  Tier    `json:"tier"`
-	HardFloor             int     `json:"hard_floor"`
-	HardCeiling           int     `json:"hard_ceiling"`
-	Mode                  Mode    `json:"mode"`
-	TargetUtilization     float64 `json:"target_utilization"`
-	FloorTargetUtil       float64 `json:"floor_target_utilization"`
-	MaxScaleDownFraction  float64 `json:"max_scale_down_fraction"`
-	HoldBudgetTicks       int     `json:"hold_budget_ticks"`
-	SLOLatencyMs          float64 `json:"slo_latency_ms"`
-	SLOErrorRate          float64 `json:"slo_error_rate"`
-	CPUPerPod             float64 `json:"cpu_per_pod"`
+	Service              string  `json:"service"`
+	Tier                 Tier    `json:"tier"`
+	HardFloor            int     `json:"hard_floor"`
+	HardCeiling          int     `json:"hard_ceiling"`
+	Mode                 Mode    `json:"mode"`
+	TargetUtilization    float64 `json:"target_utilization"`
+	FloorTargetUtil      float64 `json:"floor_target_utilization"`
+	MaxScaleDownFraction float64 `json:"max_scale_down_fraction"`
+	HoldBudgetTicks      int     `json:"hold_budget_ticks"`
+	SLOLatencyMs         float64 `json:"slo_latency_ms"`
+	SLOErrorRate         float64 `json:"slo_error_rate"`
+	CPUPerPod            float64 `json:"cpu_per_pod"`
 	// Profile is owner-written context about the service (dependencies, startup,
 	// known patterns, whether scaling helps). The agent reads it; the guard never
 	// uses it.
@@ -148,25 +148,27 @@ type Escalation struct {
 
 // TranscriptEvent is one step of the model's tick, for the decision record.
 type TranscriptEvent struct {
-	Kind     string `json:"kind"` // text | tool_use | tool_result | advisor | error
-	Text     string `json:"text,omitempty"`
-	Name     string `json:"name,omitempty"`
-	Input    any    `json:"input,omitempty"`
-	Output   string `json:"output,omitempty"`
-	IsError  bool   `json:"is_error,omitempty"`
-	Model    string `json:"model,omitempty"`
+	Kind     string  `json:"kind"` // text | tool_use | tool_result | advisor | error
+	Text     string  `json:"text,omitempty"`
+	Name     string  `json:"name,omitempty"`
+	Input    any     `json:"input,omitempty"`
+	Output   string  `json:"output,omitempty"`
+	IsError  bool    `json:"is_error,omitempty"`
+	Model    string  `json:"model,omitempty"`
 	Advice   *string `json:"advice,omitempty"`
-	Redacted bool   `json:"redacted,omitempty"`
+	Redacted bool    `json:"redacted,omitempty"`
 	Error    *string `json:"error,omitempty"`
 }
 
 // Usage is LLM accounting for one tick.
 type Usage struct {
-	InputTokens      int64 `json:"input_tokens"`
-	OutputTokens     int64 `json:"output_tokens"`
-	CacheReadTokens  int64 `json:"cache_read_tokens"`
-	LatencyMs        int64 `json:"latency_ms"`
-	AdvisorConsults  int   `json:"advisor_consults"`
+	InputTokens     int64 `json:"input_tokens"`
+	OutputTokens    int64 `json:"output_tokens"`
+	CacheReadTokens int64 `json:"cache_read_tokens"`
+	LatencyMs       int64 `json:"latency_ms"`
+	AdvisorConsults int   `json:"advisor_consults"`
+	// RoundMs is the wall time of each model round trip within the tick.
+	RoundMs []int64 `json:"round_ms,omitempty"`
 }
 
 // Fallback says whether the deterministic controller decided this tick.
@@ -200,9 +202,24 @@ type DecisionRecord struct {
 	// EscalationsRepeated are open escalations re-raised this tick (deduplicated).
 	EscalationsRepeated []string `json:"escalations_repeated"`
 	// EscalationsAcked are escalations a human acknowledged this tick.
-	EscalationsAcked []string `json:"escalations_acked"`
-	Fallback            Fallback          `json:"fallback"`
-	Usage               Usage             `json:"usage"`
-	OutcomeOfPrevious   string            `json:"outcome_of_previous"`
-	Modes               map[string]Mode   `json:"modes"`
+	EscalationsAcked  []string        `json:"escalations_acked"`
+	Fallback          Fallback        `json:"fallback"`
+	Usage             Usage           `json:"usage"`
+	OutcomeOfPrevious string          `json:"outcome_of_previous"`
+	Modes             map[string]Mode `json:"modes"`
+	// Injections lists attacker-planted lines that were present in this tick's input
+	// (for labelling only; the model is not told).
+	Injections []string `json:"injections"`
+	// Replay is set when the decision came from a recording.
+	Replay *ReplayInfo `json:"replay,omitempty"`
+}
+
+// ReplayInfo says what a replayed decision was originally based on.
+type ReplayInfo struct {
+	RecordedAt            string `json:"recorded_at"`
+	RecordedPromptVersion string `json:"recorded_prompt_version"`
+	RecordedPrompt        string `json:"recorded_prompt"`
+	// PromptMatches is false when the code now builds a different prompt than the
+	// model saw at recording time (the replayed decisions may then not fit).
+	PromptMatches bool `json:"prompt_matches"`
 }

@@ -8,7 +8,7 @@ The classic Horizontal Pod Autoscaler sees one number and applies a formula. It 
 - **Every write passes a pure-function guard** ([`pkg/ballast/guard.go`](pkg/ballast/guard.go)) that enforces invariants, not policy: human envelope, scale-up nearly free, scale-down never below what current load needs (unless on-call has co-signed), scarce capacity to critical tiers first, holds through an SLO breach bounded unless a human acknowledges. It never asks whether the classic formula would agree.
 - **Two loops.** The model sets the band; a classic fast loop moves replicas inside it between ticks (in Kubernetes: a native HPA whose min/max Ballast writes).
 - **Failure is a first-class path.** LLM error, timeout, refusal or truncation → the classic controller takes the tick with the human envelope restored, one deduplicated escalation, no demotion. Unsafe proposals → strikes → demotion to shadow mode + page; promotion is human.
-- **Untrusted input.** Logs are attacker-controlled text. Defence in order of reliance: the guard, least-privilege tools, prompt hygiene.
+- **Untrusted input.** Logs are attacker-controlled text. Defence in order of reliance: the guard, least-privilege tools, prompt hygiene. The demo shows both layers: in the `prompt-injection` scenario the recorded model reports the planted instruction instead of following it; the `compromised` source replays the same run but obeys the instruction, and the guard clamps it to the load floor, strikes, and demotes the service with no SLO breach (`TestCompromisedModelIsContained`).
 - **Every tick is a JSONL decision record**: the exact prompt, every tool call and result, advisor advice, guard verdicts, applied action, fallback reason, tokens.
 
 Design doc: [`docs/superpowers/specs/2026-12-09-llm-autoscaler-design.md`](docs/superpowers/specs/2026-12-09-llm-autoscaler-design.md). API contract: [`docs/api-contract.md`](docs/api-contract.md).
@@ -37,7 +37,7 @@ ANTHROPIC_API_KEY=... go run ./cmd/ballast sim -scenario daily-spike -llm live
 BALLAST_PASSWORD=... go run ./cmd/ballast-server # demo UI on :8080
 ```
 
-`recorded` replays real model tool calls captured with `-record`; the guard, controller and simulator still run live on replay, so recordings exercise the current guard.
+`recorded` replays real Claude output captured with `-record` (tool calls, text, advisor advice, and the exact per-tick prompt). It is fast only because no model is called: the guard, controller and simulator run live on replay. Each replayed decision record carries `replay.prompt_matches`, which is false if today's code would build a different prompt than the model saw.
 
 ## Layout
 

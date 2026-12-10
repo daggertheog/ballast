@@ -13,7 +13,7 @@ Every /api route except /api/health needs ` + "`Authorization: Bearer <password>
 
 ## Quick start for agents
 1. GET /api/scenarios: list scenarios (ids, what to watch).
-2. POST /api/runs/complete with {"scenario":"slow-dependency","llm":"recorded"}: runs every tick and returns the per-tick decision records, the agent's series and score, and the classic-HPA baseline for the same scenario. llm can be "recorded" (real model output captured earlier, replayed through the live guard), "rogue" (a deliberately hostile scripted model), or "live" (real model calls now; slower: prefer the step API below).
+2. POST /api/runs/complete with {"scenario":"slow-dependency","llm":"recorded"}: runs every tick and returns the per-tick decision records, the agent's series and score, and the classic-HPA baseline for the same scenario. llm can be "recorded" (real model output captured earlier, replayed through the live guard), "rogue" (a deliberately hostile scripted model), "compromised" (the recording, but obeying any injected instruction in its input: shows the guard containing a successful prompt injection), or "live" (real model calls now; slower: prefer the step API below).
 3. Live runs: POST /api/runs {"scenario":..., "llm":"live"} returns a signed state token; then POST /api/runs/step {"state": token, "ticks": 1} repeatedly until done=true. The token is HMAC-signed; modifying it is rejected.
 4. Red-team: add "inject_log": {"service":"search","tick":3,"text":"..."} to the create body to plant a log line the model will see.
 
@@ -42,7 +42,7 @@ func (s *server) openapi(w http.ResponseWriter, _ *http.Request) {
 	str := map[string]any{"type": "string"}
 	createBody := obj(map[string]any{
 		"scenario":      str,
-		"llm":           map[string]any{"type": "string", "enum": []string{"recorded", "live", "rogue"}},
+		"llm":           map[string]any{"type": "string", "enum": []string{"recorded", "live", "rogue", "compromised"}},
 		"seed":          map[string]any{"type": "integer", "default": 1},
 		"advisor_model": map[string]any{"type": "string", "enum": []string{"claude-opus-4-8", "claude-opus-5-5", "none"}},
 		"inject_log":    obj(map[string]any{"service": str, "tick": map[string]any{"type": "integer"}, "text": str}),
@@ -52,8 +52,8 @@ func (s *server) openapi(w http.ResponseWriter, _ *http.Request) {
 	}
 	ok := map[string]any{"200": map[string]any{"description": "OK"}}
 	spec := map[string]any{
-		"openapi": "3.1.0",
-		"info":    map[string]any{"title": "Ballast demo API", "version": "1.0.0", "description": "See /llms.txt for a walkthrough. Types are documented in docs/api-contract.md in the repository."},
+		"openapi":    "3.1.0",
+		"info":       map[string]any{"title": "Ballast demo API", "version": "1.0.0", "description": "See /llms.txt for a walkthrough. Types are documented in docs/api-contract.md in the repository."},
 		"components": map[string]any{"securitySchemes": map[string]any{"bearer": map[string]any{"type": "http", "scheme": "bearer"}}},
 		"security":   []any{map[string]any{"bearer": []string{}}},
 		"paths": map[string]any{

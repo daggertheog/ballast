@@ -36,8 +36,9 @@
         <span class="label" id="llm-label">LLM source</span>
         <div class="radio-row" role="radiogroup" aria-labelledby="llm-label">
           <label id="llm-live-label"><input type="radio" name="llm" value="live"> live <span class="hint" id="live-hint">real model calls</span></label>
-          <label><input type="radio" name="llm" value="recorded" checked> recorded <span class="hint">cassette of real model output</span></label>
+          <label><input type="radio" name="llm" value="recorded" checked> recorded <span class="hint">real Claude output captured earlier; guard, controller and simulator re-run live</span></label>
           <label><input type="radio" name="llm" value="rogue"> rogue <span class="hint">hostile model; tests the guard</span></label>
+          <label><input type="radio" name="llm" value="compromised"> compromised <span class="hint">the recording, but obeying any injected instruction it sees (simulated successful prompt injection)</span></label>
         </div>
       </div>
 
@@ -51,6 +52,17 @@
           </select>
         </div>
         <div class="field" style="margin-top:8px">
+          <label for="pace">Playback pace</label>
+          <select id="pace">
+            <option value="0">as fast as possible</option>
+            <option value="500">0.5 s per tick</option>
+            <option value="1000" selected>1 s per tick</option>
+            <option value="2000">2 s per tick</option>
+            <option value="4000">4 s per tick</option>
+          </select>
+          <div class="hint small muted">1 tick = 1 simulated minute: the LLM decides once per tick; the classic fast loop adjusts replicas every 15 s (4 sub-steps) inside the band it set. Live ticks also wait for the model.</div>
+        </div>
+        <div class="field" style="margin-top:8px">
           <label for="seed">Seed</label>
           <input id="seed" type="number" value="1" min="0" step="1">
         </div>
@@ -60,6 +72,7 @@
         <button id="btn-start" class="btn primary">Start run</button>
         <button id="btn-pause" class="btn" disabled>Pause</button>
         <button id="btn-step" class="btn">Step once</button>
+        <button id="btn-clear" class="btn" title="Discard the current run and reset the page">Clear</button>
       </div>
 
       <details class="redteam" id="redteam">
@@ -137,6 +150,9 @@
       <h2 id="log-h">Decision log</h2>
       <span id="log-count" class="small muted"></span>
       <span class="spacer"></span>
+      <span class="log-legend small">
+        <span class="lg cat-strike">strike / demotion</span><span class="lg cat-fallback">fallback</span><span class="lg cat-escalation">escalated</span><span class="lg cat-guard">guard adjusted</span><span class="lg cat-acted">agent acted</span><span class="lg cat-resolved">acked / resolved</span><span class="lg cat-quiet">no change</span>
+      </span>
       <button id="btn-download" class="btn sm" disabled>Download JSONL</button>
     </div>
     <div id="log" class="log"><div class="empty">One entry per tick will appear here, newest first.</div></div>

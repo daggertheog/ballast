@@ -273,9 +273,13 @@ func (s *server) newRun(in createReq) (*ballast.Run, *ballast.Scenario, ballast.
 	if in.LLM == "rogue" {
 		executor, advisor = "scripted-adversary", "none"
 	}
-	if in.LLM == "recorded" {
+	if in.LLM == "recorded" || in.LLM == "compromised" {
 		if rd, ok := d.(*ballast.ReplayDecider); ok {
 			executor, advisor = rd.Rec.Executor, rd.Rec.Advisor
+		}
+		if cd, ok := d.(*ballast.CompromisedDecider); ok {
+			rd := cd.Base.(*ballast.ReplayDecider)
+			executor, advisor = rd.Rec.Executor+" (compromised)", rd.Rec.Advisor
 		}
 	}
 	run := ballast.NewRun(newID(), sc, in.Seed, in.LLM, executor, advisor, false)
