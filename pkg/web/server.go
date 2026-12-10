@@ -19,6 +19,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -78,9 +79,11 @@ func Handler(cfg Config) http.Handler {
 	mux.HandleFunc("GET /{$}", s.file(static, "index.html", true))
 	mux.HandleFunc("GET /architecture", s.file(static, "architecture.html", true))
 	mux.HandleFunc("GET /api-docs", s.file(static, "api.html", true))
+	mux.HandleFunc("GET /spec", s.file(static, "spec.html", true))
 
 	// Authenticated API.
 	mux.HandleFunc("GET /api/scenarios", s.auth(s.scenarios))
+	mux.HandleFunc("GET /api/scenarios/{id}/helm-values", s.auth(s.helmValues))
 	mux.HandleFunc("POST /api/runs", s.auth(s.createRun))
 	mux.HandleFunc("POST /api/runs/step", s.auth(s.stepRun))
 	mux.HandleFunc("POST /api/runs/complete", s.auth(s.completeRun))
@@ -231,6 +234,23 @@ func (s *server) scenarios(w http.ResponseWriter, _ *http.Request) {
 			"what_to_watch": sc.WhatToWatch, "ticks": sc.Ticks, "has_recording": recErr == nil})
 	}
 	writeJSON(w, map[string]any{"scenarios": list})
+}
+
+var dnsLabel = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
+
+// helmValues returns a scenario's services as values for charts/ballast.
+func (s *server) helmValues(w http.ResponseWriter, r *http.Request) {
+	sc, ok := ballast.GetScenario(r.PathValue("id"))
+	if !ok {
+		http.Error(w, `{"error":"unknown scenario"}`, http.StatusNotFound)
+		return
+	}
+	ns := r.URL.Query().Get("namespace")
+	if !dnsLabel.MatchString(ns) {
+		ns = "shop"
+	}
+	w.Header().Set("Content-Type", "text/yaml; charset=utf-8")
+	io.WriteString(w, ballast.HelmValues(sc, ns))
 }
 
 type createReq struct {

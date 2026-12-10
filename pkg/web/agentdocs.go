@@ -12,8 +12,8 @@ const llmsTxt = `# Ballast
 Every /api route except /api/health needs ` + "`Authorization: Bearer <password>`" + ` (the password was shared with you separately).
 
 ## Quick start for agents
-1. GET /api/scenarios: list scenarios (ids, what to watch).
-2. POST /api/runs/complete with {"scenario":"slow-dependency","llm":"recorded"}: runs every tick and returns the per-tick decision records, the agent's series and score, and the classic-HPA baseline for the same scenario. llm can be "recorded" (real model output captured earlier, replayed through the live guard), "rogue" (a deliberately hostile scripted model), "compromised" (the recording, but obeying any injected instruction in its input: shows the guard containing a successful prompt injection), or "live" (real model calls now; slower: prefer the step API below).
+1. GET /api/scenarios: list scenarios (ids, what to watch). GET /api/scenarios/{id}/helm-values returns that scenario's services as Helm values for charts/ballast (the same policies the demo enforces); the /spec page shows them annotated.
+2. POST /api/runs/complete with {"scenario":"slow-dependency","llm":"recorded"}: runs every tick and returns the per-tick decision records, the agent's series and score, and the classic-HPA baseline for the same scenario. llm can be "recorded" (real model output captured earlier, replayed through the live guard), "rogue" (a deliberately hostile scripted model), "compromised" (a deliberate what-if, NOT observed model behaviour: the recording with a test wrapper that forces the model to obey any injected instruction in its input; the real model refused the injection and reported it, see "recorded". It shows the guard containing a prompt injection that succeeded), or "live" (real model calls now; slower: prefer the step API below).
 3. Live runs: POST /api/runs {"scenario":..., "llm":"live"} returns a signed state token; then POST /api/runs/step {"state": token, "ticks": 1} repeatedly until done=true. The token is HMAC-signed; modifying it is rejected.
 4. Red-team: add "inject_log": {"service":"search","tick":3,"text":"..."} to the create body to plant a log line the model will see.
 
@@ -57,8 +57,12 @@ func (s *server) openapi(w http.ResponseWriter, _ *http.Request) {
 		"components": map[string]any{"securitySchemes": map[string]any{"bearer": map[string]any{"type": "http", "scheme": "bearer"}}},
 		"security":   []any{map[string]any{"bearer": []string{}}},
 		"paths": map[string]any{
-			"/api/health":        map[string]any{"get": map[string]any{"summary": "Health and model configuration (no auth)", "security": []any{}, "responses": ok}},
-			"/api/scenarios":     map[string]any{"get": map[string]any{"summary": "List scenarios", "responses": ok}},
+			"/api/health":    map[string]any{"get": map[string]any{"summary": "Health and model configuration (no auth)", "security": []any{}, "responses": ok}},
+			"/api/scenarios": map[string]any{"get": map[string]any{"summary": "List scenarios", "responses": ok}},
+			"/api/scenarios/{id}/helm-values": map[string]any{"get": map[string]any{"summary": "Scenario services as Helm values (text/yaml) for charts/ballast",
+				"parameters": []any{map[string]any{"name": "id", "in": "path", "required": true, "schema": map[string]any{"type": "string"}},
+					map[string]any{"name": "namespace", "in": "query", "schema": map[string]any{"type": "string", "default": "shop"}}},
+				"responses": map[string]any{"200": map[string]any{"description": "Helm values", "content": map[string]any{"text/yaml": map[string]any{}}}}}},
 			"/api/runs":          map[string]any{"post": map[string]any{"summary": "Create a run; returns a signed state token, baseline series and score", "requestBody": jsonBody(createBody), "responses": ok}},
 			"/api/runs/step":     map[string]any{"post": map[string]any{"summary": "Advance a run 1-5 ticks", "requestBody": jsonBody(obj(map[string]any{"state": str, "ticks": map[string]any{"type": "integer", "minimum": 1, "maximum": 5}}, "state")), "responses": ok}},
 			"/api/runs/complete": map[string]any{"post": map[string]any{"summary": "Run all ticks in one request (best for recorded and rogue)", "requestBody": jsonBody(createBody), "responses": ok}},

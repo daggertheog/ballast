@@ -16,6 +16,7 @@
   <nav class="nav" aria-label="Main">
     <a href="/" class="active">Run</a>
     <a href="/architecture">Architecture</a>
+    <a href="/spec">Example spec</a>
     <a href="/api-docs">API</a>
   </nav>
   <span id="health" class="pill" title="GET /api/health"><span class="dot"></span><span>checking…</span></span>
@@ -38,7 +39,7 @@
           <label id="llm-live-label"><input type="radio" name="llm" value="live"> live <span class="hint" id="live-hint">real model calls</span></label>
           <label><input type="radio" name="llm" value="recorded" checked> recorded <span class="hint">real Claude output captured earlier; guard, controller and simulator re-run live</span></label>
           <label><input type="radio" name="llm" value="rogue"> rogue <span class="hint">hostile model; tests the guard</span></label>
-          <label><input type="radio" name="llm" value="compromised"> compromised <span class="hint">the recording, but obeying any injected instruction it sees (simulated successful prompt injection)</span></label>
+          <label><input type="radio" name="llm" value="compromised"> compromised <span class="hint">the recording, but obeying any injected instruction it sees (simulated successful prompt injection). <b>Not real behaviour:</b> the actual model refused; this forces it, to test the guard.</span></label>
         </div>
       </div>
 

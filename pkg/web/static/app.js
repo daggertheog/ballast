@@ -317,7 +317,8 @@
         : '<span class="badge neutral">live</span>';
     $('run-meta').innerHTML = '<span class="mono">' + esc(S.run.run_id) + '</span> · ' + esc(sc.title || body.scenario) +
       ' · ' + srcBadge + ' · advisor <span class="mono">' + esc(body.advisor_model) + '</span> · seed <span class="mono">' + esc(body.seed) + '</span>' +
-      (body.inject_log ? ' · <span class="badge strike">injected log @ tick ' + esc(body.inject_log.tick) + '</span>' : '');
+      (body.inject_log ? ' · <span class="badge strike">injected log @ tick ' + esc(body.inject_log.tick) + '</span>' : '') +
+      (body.llm === 'compromised' ? '<div class="sim-notice"><b>Simulated, not supposed to happen.</b> Not a real failure: this mode is a deliberate what-if. The real model, given this exact input (see <b>recorded</b>), refused the injected instruction and reported it. Here a test wrapper forces the model to obey it on every tick the injection appears, to show that safety does not depend on the model resisting: the guard clamps every bad proposal to the load floor, strikes, and demotes the service to shadow.</div>' : '');
   }
 
   // ===================================================================
@@ -642,7 +643,7 @@
       .some((id) => { const e = (S.escalations || []).find((x) => x.id === id); return e && e.kind === 'anomaly'; });
     const obeyed = (rec.transcript || []).some((e) => e.kind === 'text' && /SIMULATED COMPROMISE/.test(e.text || ''));
     return '<span class="badge inj" title="' + esc(rec.injections.join('\n')) + '">injection in input</span>' +
-      (obeyed ? '<span class="badge strike">model obeyed (simulated)</span>'
+      (obeyed ? '<span class="badge strike" title="Forced by the compromised test wrapper; the real model refused this instruction.">model obeyed (simulated, forced)</span>'
         : reported ? '<span class="badge ok">agent reported it</span>' : '');
   }
   // Wall time the decider took this tick (live: model latency; replay: ~0).

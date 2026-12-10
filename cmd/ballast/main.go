@@ -21,7 +21,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: ballast sim|eval [flags]")
+		fmt.Fprintln(os.Stderr, "usage: ballast sim|eval|helm-values [flags]")
 		os.Exit(2)
 	}
 	loadDotEnv(".env.local")
@@ -30,6 +30,17 @@ func main() {
 		sim(os.Args[2:])
 	case "eval":
 		eval(os.Args[2:])
+	case "helm-values":
+		fs := flag.NewFlagSet("helm-values", flag.ExitOnError)
+		id := fs.String("scenario", "slow-dependency", "scenario whose services to export")
+		ns := fs.String("namespace", "shop", "namespace of the Deployments")
+		fs.Parse(os.Args[2:])
+		sc, ok := ballast.GetScenario(*id)
+		if !ok {
+			fmt.Fprintln(os.Stderr, "unknown scenario", *id)
+			os.Exit(2)
+		}
+		fmt.Print(ballast.HelmValues(sc, *ns))
 	default:
 		fmt.Fprintln(os.Stderr, "unknown command", os.Args[1])
 		os.Exit(2)

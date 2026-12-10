@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Example spec · Ballast</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  .spec-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+  @media (max-width: 1000px) { .spec-grid { grid-template-columns: 1fr; } }
+  pre.yaml { background: #0f172a; color: #e2e8f0; padding: 14px 16px; border-radius: 8px; font-size: 12.5px; line-height: 1.5; overflow-x: auto; white-space: pre; }
+  pre.yaml .c { color: #94a3b8; }
+  pre.yaml .k { color: #93c5fd; }
+  .toolbar { display: flex; gap: 10px; align-items: center; margin: 12px 0; flex-wrap: wrap; }
+  .who { border-collapse: collapse; width: 100%; font-size: 13px; }
+  .who td, .who th { border-bottom: 1px solid #e5e7eb; padding: 6px 8px; text-align: left; vertical-align: top; }
+  pre.cmd { background: #f1f5f9; color: #0f172a; padding: 10px 12px; border-radius: 6px; font-size: 12.5px; overflow-x: auto; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <h1><a href="/">Ballast</a></h1>
+    <span class="tagline">An LLM in the autoscaling loop — with a deterministic guard it can't talk its way past</span>
+  </div>
+  <nav class="nav" aria-label="Main">
+    <a href="/">Run</a>
+    <a href="/architecture">Architecture</a>
+    <a href="/spec" class="active">Example spec</a>
+    <a href="/api-docs">API</a>
+  </nav>
+</header>
+
+<main class="docs" style="max-width:1300px">
+  <h1 style="font-size:22px">Example spec: installing Ballast with Helm</h1>
+  <p>These are the Helm values for <code>charts/ballast</code> in the repo, generated from a demo scenario's services. The policies are exactly the ones the simulator enforces on the Run page, so what you watch there is what this install would do.</p>
+
+  <div class="toolbar">
+    <label>Scenario <select id="sc"></select></label>
+    <label>Namespace <input id="ns" value="shop" size="10"></label>
+    <button id="copy" class="btn">Copy</button>
+    <a id="raw" href="#">raw YAML</a>
+  </div>
+
+  <div class="spec-grid">
+    <pre class="yaml" id="yaml">loading…</pre>
+    <div>
+      <h2 style="margin-top:0">Install</h2>
+<pre class="cmd">kubectl create namespace ballast-system
+kubectl -n ballast-system create secret generic ballast-anthropic \
+  --from-literal=ANTHROPIC_API_KEY=sk-ant-...
+helm install ballast ./charts/ballast -n ballast-system -f values.yaml
+kubectl -n ballast-system logs deploy/ballast -f   # one JSON decision record per tick</pre>
+      <p class="muted">Requires metrics-server. Prometheus is optional: without it, utilization still works but the SLO rules and history are skipped.</p>
+
+      <h2>Who owns what</h2>
+      <table class="who">
+        <tr><th>Field</th><th>Owner</th><th>Meaning</th></tr>
+        <tr><td><code>hard_floor</code>, <code>hard_ceiling</code></td><td>Human</td><td>The envelope. The guard never lets replicas leave it, whatever the model says. The ceiling is also the cost cap.</td></tr>
+        <tr><td><code>tier</code></td><td>Human</td><td>Order in which scarce capacity is granted: critical, then standard, then sheddable. Sheddable services may be scaled down to free room.</td></tr>
+        <tr><td><code>mode</code></td><td>Human (controller may demote)</td><td><code>shadow</code> records proposals without applying them. <code>guarded-auto</code> applies them through the guard. Three strikes in 10 ticks demote to shadow; promotion is a human action.</td></tr>
+        <tr><td><code>floor_target_utilization</code>, <code>max_scale_down_fraction</code></td><td>Human</td><td>Scale-down limits: the load floor and the per-tick step.</td></tr>
+        <tr><td><code>hold_budget_ticks</code></td><td>Human</td><td>How long the model may hold a breaching service (it must escalate) before the guard reverts to classic HPA.</td></tr>
+        <tr><td><code>profile</code></td><td>Human</td><td>Free-text context for the model: dependencies, known patterns. The guard never reads it.</td></tr>
+        <tr><td><code>acknowledgedEscalations</code></td><td>On-call</td><td>Co-signs an escalation: allows a hold, and lifts that service's load floor.</td></tr>
+        <tr><td>desired, min, max</td><td>Model</td><td>Not in this file. Written every tick to the Deployment and to a Ballast-owned HPA, inside the envelope.</td></tr>
+      </table>
+
+      <h2>What the controller can touch</h2>
+      <p>RBAC from the chart: scale the listed Deployments, manage HPAs it created (it refuses to edit HPAs it does not own), read pods, logs, pod metrics and nodes, and write its own state ConfigMap. It cannot write this config, so the model cannot widen its own envelope.</p>
+      <p class="muted">Status: the in-cluster controller and chart are new; the website demo runs the same controller against the simulator.</p>
+    </div>
+  </div>
+</main>
+
+<script>
+(async function () {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  function highlight(y) {
+    return y.split('\n').map((l) => {
+      const i = l.indexOf('#');
+      let code = i >= 0 && !/["'][^"']*#/.test(l.slice(0, i)) ? l.slice(0, i) : l;
+      let com = code === l ? '' : l.slice(i);
+      code = esc(code).replace(/^(\s*-?\s*)([a-z_A-Z]+):/, '$1<span class="k">$2</span>:');
+      return code + (com ? '<span class="c">' + esc(com) + '</span>' : '');
+    }).join('\n');
+  }
+  const r = await fetch('/api/scenarios', { credentials: 'same-origin' });
+  if (r.status === 401) { location.href = '/login'; return; }
+  const list = (await r.json()).scenarios;
+  $('sc').innerHTML = list.map((s) => '<option value="' + s.id + '"' + (s.id === 'slow-dependency' ? ' selected' : '') + '>' + esc(s.title) + '</option>').join('');
+  let text = '';
+  async function load() {
+    const url = '/api/scenarios/' + encodeURIComponent($('sc').value) + '/helm-values?namespace=' + encodeURIComponent($('ns').value || 'shop');
+    $('raw').href = url;
+    text = await (await fetch(url, { credentials: 'same-origin' })).text();
+    $('yaml').innerHTML = highlight(text);
+  }
+  $('sc').onchange = load;
+  $('ns').onchange = load;
+  $('copy').onclick = () => navigator.clipboard.writeText(text);
+  load();
+})();
+</script>
+</body>
+</html>
