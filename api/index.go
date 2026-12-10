@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"sync"
 
-	"github.com/daggertheog/ballast/internal/web"
+	"github.com/daggertheog/ballast/pkg/web"
 )
 
 var (

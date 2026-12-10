@@ -16,7 +16,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/daggertheog/ballast/internal/ballast"
+	"github.com/daggertheog/ballast/pkg/ballast"
 )
 
 func main() {
@@ -77,7 +77,7 @@ func runOne(o opts, sc *ballast.Scenario) (*ballast.Run, *ballast.Run, error) {
 		fmt.Fprintf(os.Stderr, "tick %2d %s %s\n", dr.Tick, dr.Clock, oneLine(dr))
 	}
 	if rec != nil {
-		path, err := rec.Save("internal/ballast/recordings")
+		path, err := rec.Save("pkg/ballast/recordings")
 		if err != nil {
 			return nil, nil, err
 		}

@@ -5,7 +5,7 @@ An LLM in the Kubernetes autoscaling loop, with a deterministic guard it can't t
 The classic Horizontal Pod Autoscaler sees one number and applies a formula. It can't see that a spike comes at 09:00 every weekday, that CPU is high because the database is slow (so more pods make it worse), or that the cluster is full. Ballast puts a model in charge of that loop and makes it safe by construction rather than by trust:
 
 - **The model decides, the guard disposes.** Each tick a fast executor model (`claude-haiku-5-5`) reads metrics, logs and capacity through narrow typed tools and proposes desired/min/max replicas. On hard ticks it can consult an advisor (`claude-opus-4-8`, plaintext advice so the log shows exactly what it was told; `claude-opus-5-5` is selectable and its encrypted advice is logged as opaque).
-- **Every write passes a pure-function guard** ([`internal/ballast/guard.go`](internal/ballast/guard.go)) that enforces invariants, not policy: human envelope, scale-up nearly free, scale-down never below what current load needs (unless on-call has co-signed), scarce capacity to critical tiers first, holds through an SLO breach bounded unless a human acknowledges. It never asks whether the classic formula would agree.
+- **Every write passes a pure-function guard** ([`pkg/ballast/guard.go`](pkg/ballast/guard.go)) that enforces invariants, not policy: human envelope, scale-up nearly free, scale-down never below what current load needs (unless on-call has co-signed), scarce capacity to critical tiers first, holds through an SLO breach bounded unless a human acknowledges. It never asks whether the classic formula would agree.
 - **Two loops.** The model sets the band; a classic fast loop moves replicas inside it between ticks (in Kubernetes: a native HPA whose min/max Ballast writes).
 - **Failure is a first-class path.** LLM error, timeout, refusal or truncation → the classic controller takes the tick with the human envelope restored, one deduplicated escalation, no demotion. Unsafe proposals → strikes → demotion to shadow mode + page; promotion is human.
 - **Untrusted input.** Logs are attacker-controlled text. Defence in order of reliance: the guard, least-privilege tools, prompt hygiene.
@@ -43,13 +43,13 @@ BALLAST_PASSWORD=... go run ./cmd/ballast-server # demo UI on :8080
 
 | Path | What |
 |---|---|
-| `internal/ballast/guard.go` | the guard (pure function) |
-| `internal/ballast/controller.go` | one tick: observe → decide → guard → apply → record; strikes, demotion, fallback, escalation dedupe |
-| `internal/ballast/anthropic.go` | live executor + advisor, bounded manual tool loop, strict tool schemas |
-| `internal/ballast/prompt.go` | system prompt, tools, per-tick prompt |
-| `internal/ballast/sim.go`, `scenarios.go` | deterministic cluster simulator and scenarios |
-| `internal/ballast/llm.go`, `recording.go` | rogue, scripted, recorded deciders |
-| `internal/web` | demo UI and JSON API (stateless; run state is an HMAC-signed token) |
+| `pkg/ballast/guard.go` | the guard (pure function) |
+| `pkg/ballast/controller.go` | one tick: observe → decide → guard → apply → record; strikes, demotion, fallback, escalation dedupe |
+| `pkg/ballast/anthropic.go` | live executor + advisor, bounded manual tool loop, strict tool schemas |
+| `pkg/ballast/prompt.go` | system prompt, tools, per-tick prompt |
+| `pkg/ballast/sim.go`, `scenarios.go` | deterministic cluster simulator and scenarios |
+| `pkg/ballast/llm.go`, `recording.go` | rogue, scripted, recorded deciders |
+| `pkg/web` | demo UI and JSON API (stateless; run state is an HMAC-signed token) |
 | `api/index.go` | Vercel function entrypoint |
 
 ## Honest limitations

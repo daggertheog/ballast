@@ -2,7 +2,7 @@
 
 - Build/test: `go test ./...` (Go 1.25+). No API key or network needed.
 - Claims to verify and where:
-  - Guard invariants: `internal/ballast/guard.go`, tests in `guard_test.go` (randomized property test + rogue model across all scenarios).
+  - Guard invariants: `pkg/ballast/guard.go`, tests in `guard_test.go` (randomized property test + rogue model across all scenarios).
   - Fallback on LLM failure without demotion: `TestOutageFallsBackWithoutDemotion`; code in `controller.go` (`Step`).
   - Model sees logs only as untrusted data: `prompt.go` (`<untrusted>` sections, system prompt), `controller.go` (`get_logs`).
   - Decision record contents: `types.go` (`DecisionRecord`); emitted as JSONL by `cmd/ballast` and the server.

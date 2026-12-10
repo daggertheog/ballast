@@ -91,6 +91,9 @@ func (r *Run) BuildPrompt(obs Observation) string {
 	for _, p := range r.Policies() {
 		fmt.Fprintf(&b, "- %s: tier=%s mode=%s envelope=[%d,%d] target_util=%.2f slo_p95<=%.0fms slo_errors<=%.1f%% cpu_per_pod=%.1f hold_budget_ticks=%d\n",
 			p.Service, p.Tier, p.Mode, p.HardFloor, p.HardCeiling, p.TargetUtilization, p.SLOLatencyMs, p.SLOErrorRate*100, p.CPUPerPod, p.HoldBudgetTicks)
+		if p.Profile != "" {
+			fmt.Fprintf(&b, "  owner's profile: %s\n", p.Profile)
+		}
 	}
 
 	b.WriteString("\n## Current snapshot\n")

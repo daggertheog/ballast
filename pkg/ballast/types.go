@@ -46,6 +46,10 @@ type Policy struct {
 	SLOLatencyMs          float64 `json:"slo_latency_ms"`
 	SLOErrorRate          float64 `json:"slo_error_rate"`
 	CPUPerPod             float64 `json:"cpu_per_pod"`
+	// Profile is owner-written context about the service (dependencies, startup,
+	// known patterns, whether scaling helps). The agent reads it; the guard never
+	// uses it.
+	Profile string `json:"profile"`
 }
 
 // ServiceObs is what the controller observes about one service at a tick.

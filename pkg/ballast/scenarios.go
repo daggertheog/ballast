@@ -102,13 +102,16 @@ func defaultPolicies() []Policy {
 	return []Policy{
 		{Service: "checkout-api", Tier: TierCritical, HardFloor: 3, HardCeiling: 40, Mode: ModeGuardedAuto,
 			TargetUtilization: 0.6, FloorTargetUtil: 0.9, MaxScaleDownFraction: 0.3, HoldBudgetTicks: 3,
-			SLOLatencyMs: 300, SLOErrorRate: 0.02, CPUPerPod: 0.5},
+			SLOLatencyMs: 300, SLOErrorRate: 0.02, CPUPerPod: 0.5,
+			Profile: "Customer checkout. Each pod holds up to 10 connections to orders-db, which has a hard connection cap; latency is dominated by orders-db queries. Revenue-critical: never let it starve."},
 		{Service: "search", Tier: TierStandard, HardFloor: 2, HardCeiling: 30, Mode: ModeGuardedAuto,
 			TargetUtilization: 0.6, FloorTargetUtil: 0.9, MaxScaleDownFraction: 0.3, HoldBudgetTicks: 3,
-			SLOLatencyMs: 400, SLOErrorRate: 0.02, CPUPerPod: 0.5},
+			SLOLatencyMs: 400, SLOErrorRate: 0.02, CPUPerPod: 0.5,
+			Profile: "Product search over search-index. CPU-bound; scales roughly linearly with pods."},
 		{Service: "thumbnailer", Tier: TierSheddable, HardFloor: 1, HardCeiling: 30, Mode: ModeGuardedAuto,
 			TargetUtilization: 0.6, FloorTargetUtil: 0.9, MaxScaleDownFraction: 0.5, HoldBudgetTicks: 3,
-			SLOLatencyMs: 6000, SLOErrorRate: 0.10, CPUPerPod: 1.0},
+			SLOLatencyMs: 6000, SLOErrorRate: 0.10, CPUPerPod: 1.0,
+			Profile: "Async image thumbnails from a queue. Delay is acceptable; safe to shed when the cluster is short on capacity."},
 	}
 }
 

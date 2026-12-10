@@ -8,7 +8,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/daggertheog/ballast/internal/web"
+	"github.com/daggertheog/ballast/pkg/web"
 )
 
 func main() {

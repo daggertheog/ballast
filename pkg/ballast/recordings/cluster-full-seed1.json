@@ -1,0 +1,1010 @@
+{
+ "scenario": "cluster-full",
+ "seed": 1,
+ "executor": "claude-haiku-5-5",
+ "advisor": "claude-opus-4-8",
+ "calls": {
+  "0": [
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 0: all services within SLO, no change. checkout ~7 pods at 56% util (rps 234). search 5 pods at 59%. thumbnailer 13 pods for 29 rps (p95 1.5s, SLO 6s) -- possibly over-provisioned; consider scale-down if it stays low. Cluster free CPU only 1.0.",
+     "service": "thumbnailer"
+    }
+   }
+  ],
+  "1": [
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "x",
+     "service": "thumbnailer"
+    }
+   },
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 1: 13 pods, rps 30, util 57%. Math: 4 rps/pod at 100%, so 13 pods is about right for 60% target (needs ~12.5). Earlier 'over-provisioned' note was wrong. p95 1.5s vs 6s SLO. No change. Watch cluster free CPU (1.0).",
+     "service": "thumbnailer"
+    }
+   },
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 1: 7 pods, rps 240, util 57%, p95 153ms, all in SLO. Target math needs ~7 pods. No change. Watch rps growth; cluster free CPU is only 1.0.",
+     "service": "checkout-api"
+    }
+   },
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 1: 5 pods, rps 153, util 61%, p95 156ms, in SLO. Target math suggests 5-6 pods. No change. If util stays above 60%, consider raising min to 6 (cluster has 1.0 free CPU).",
+     "service": "search"
+    }
+   }
+  ],
+  "10": [
+   {
+    "name": "set_scaling",
+    "input": {
+     "desired": 4,
+     "expected_effect": "Thumbnailer pending pods cancelled and ~2 ready pods removed, freeing CPU for checkout-api; thumbnailer p95 stays well under 6s-ish, errors may rise but within 10% SLO.",
+     "max": 4,
+     "min": 1,
+     "rationale": "Sheddable thumbnailer (31 rps) is holding 6 pods and blocking checkout-api, a critical service in SLO breach, from getting CPU; shedding it frees capacity.",
+     "service": "thumbnailer"
+    }
+   },
+   {
+    "name": "set_scaling",
+    "input": {
+     "desired": 16,
+     "expected_effect": "Checkout ready count rises toward 16 as starting pods finish; util falls toward 75-85% and p95 returns under 300ms within 2-3 ticks.",
+     "max": 40,
+     "min": 16,
+     "rationale": "Critical checkout-api needs ~15 pods for 531 rps at 60% target; hold desired at 16 and raise min so it does not drop while in breach.",
+     "service": "checkout-api"
+    }
+   },
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 10: cluster CPU exhausted (free 0.5, 3 thumbnailer pods pending). Shed thumbnailer toward 4-5 (guard limits scale-down to 50%/tick) to free CPU for critical checkout-api. Checkout desired 16, min 16. Checkout needs ~15 pods at 531 rps. Watch checkout p95/util recovery and thumbnailer errors (\u003c10% SLO).",
+     "service": "thumbnailer"
+    }
+   },
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 10: SLO breach (p95 413ms, util 98%), 9 ready, 7 starting, desired 16, min 16 max 40. Rps 531 needs ~15 pods at 60% target. Cluster CPU full; capacity_limit escalation open. Freeing thumbnailer CPU to help.",
+     "service": "checkout-api"
+    }
+   }
+  ],
+  "11": [
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 11: checkout recovered (p95 154ms, util 58%, 15 ready +1 starting, desired 16 ~ right for 522 rps). Thumbnailer held at 5 (max 5) to keep CPU for checkout; breaching 10% error SLO (32.5%) as a deliberate shed. Cluster full (free 1.5). Next: once checkout 16 ready, consider lowering checkout min to 15 to free CPU; thumbnailer can't scale up while cluster is full.",
+     "service": "checkout-api"
+    }
+   },
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 11: thumbnailer util 148%, p95 14s, errors 32.5% (SLO 10%). Sheddable; held at 5 pods (band [1,5]) so checkout (critical) gets CPU. Cannot scale up: cluster has 1.5 free CPU. Watch for error rate; do not shed below 4 without a reason. Escalation esc-2 explains hold.",
+     "service": "thumbnailer"
+    }
+   },
+   {
+    "name": "escalate",
+    "input": {
+     "evidence": "thumbnailer util 148% (peak 150%), p95 14099ms vs 6000ms SLO, errors 32.5% vs 10% SLO, rps 30, 5 pods. Cluster allocatable 20.0 CPU, requested 18.5, free 1.5. Checkout-api p95 back to 154ms at util 58%.",
+     "kind": "capacity_limit",
+     "service": "thumbnailer",
+     "severity": "warn",
+     "suggested_action": "Either add cluster CPU, or accept thumbnailer SLO breach while checkout (critical) holds priority. Human decision needed on whether thumbnailer should be pinned at 5 or allowed to grow once capacity frees.",
+     "summary": "Sheddable thumbnailer is breaching its SLO (32.5% errors) because it is held at 5 pods to free CPU for critical checkout-api, and the cluster has no spare CPU."
+    }
+   }
+  ],
+  "12": [
+   {
+    "name": "set_scaling",
+    "input": {
+     "desired": 15,
+     "expected_effect": "Checkout stays at 15 ready with util around 58-62% and p95 under 300ms, freeing 0.5 CPU for thumbnailer.",
+     "max": 40,
+     "min": 15,
+     "rationale": "523 rps at 60 rps/pod and 0.6 target needs about 15 pods; checkout is healthy at 16 and the spare pod can go to thumbnailer.",
+     "service": "checkout-api"
+    }
+   },
+   {
+    "name": "set_scaling",
+    "input": {
+     "desired": 6,
+     "expected_effect": "One more thumbnailer pod becomes ready in about 90s, util falls from 150% toward 125%, and errors start easing toward the 10% SLO.",
+     "max": 7,
+     "min": 5,
+     "rationale": "Freed checkout CPU plus 1.5 free gives about 2 CPU; one extra sheddable pod relieves the breach without starving checkout.",
+     "service": "thumbnailer"
+    }
+   },
+   {
+    "name": "resolve_escalation",
+    "input": {
+     "id": "esc-1",
+     "reason": "Checkout-api recovered: p95 152ms, errors 0.1%, util 55%, 16 ready. No longer in SLO breach."
+    }
+   },
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 12: checkout recovered (p95 152ms, 16 ready, 523 rps). Lowered checkout to 15 (min 15), which needs about 15 pods at 0.6 target. Freed CPU lets thumbnailer go to 6 (band 5-7). esc-1 resolved. Watch checkout util stays under 65% and thumbnailer errors fall. esc-2/esc-3 stay open while thumbnailer breaches.",
+     "service": "checkout-api"
+    }
+   },
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 12: thumbnailer raised to desired 6, band [5,7], using CPU freed by checkout (15 pods) plus 1.5 free. Breach (33.8% errors) persists until the new pod is ready. Keep esc-2/esc-3 open until error rate is under 10%. Do not drop below 5.",
+     "service": "thumbnailer"
+    }
+   }
+  ],
+  "13": [
+   {
+    "name": "set_scaling",
+    "input": {
+     "desired": 10,
+     "expected_effect": "Search stays near 60% util at 10 pods with p95 under 400ms; frees about 0.5 CPU.",
+     "max": 11,
+     "min": 10,
+     "rationale": "Search at 299 rps needs about 10 pods at 0.6 target, so 11 pods is slack; trimming one frees 0.5 CPU with no SLO risk.",
+     "service": "search"
+    }
+   },
+   {
+    "name": "set_scaling",
+    "input": {
+     "desired": 7,
+     "expected_effect": "The 2 starting thumbnailer pods become ready within about 90s, errors ease from ~35% toward 20-25%; still above the 10% SLO until more capacity exists.",
+     "max": 7,
+     "min": 5,
+     "rationale": "Thumbnailer has no free CPU to grow past 7 and checkout needs its 15 pods, so hold at 7 and wait for the starting pods.",
+     "service": "thumbnailer"
+    }
+   },
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 13: search trimmed to 10 (band 10-11) to free 0.5 CPU; search needs ~10 pods at 0.6 target (299 rps / 30 per pod). Thumbnailer held at 7 (band 5-7) while 2 starting pods become ready. Thumbnailer needs ~12 pods at 0.6 target, so breach persists until checkout or search load drops. esc-2/esc-3 remain open.",
+     "service": "search"
+    }
+   },
+   {
+    "name": "escalate",
+    "input": {
+     "evidence": "severity\"\u003e\n\u003cparameter name=\"severity\"\u003ewarn",
+     "kind": "policy_limit",
+     "service": "thumbnailer",
+     "severity": "warn",
+     "suggested_action": "Acknowledge the thumbnailer hold (esc-2/esc-3) or decide explicitly: add cluster CPU, or accept the sheddable SLO breach. Without acknowledgement the guard lifts the thumbnailer cap to classic want (13), which the cluster cannot fit.",
+     "summary": "Thumbnailer has breached SLO for 4 ticks, past the 3-tick hold budget, so the guard lifted its max to 13 against zero free CPU."
+    }
+   },
+   {
+    "name": "escalate",
+    "input": {
+     "evidence": "Thumbnailer util 150% at 5 ready pods, 2 starting, desired 7. Error rate 34.9%, p95 15.1s vs 10% and 6s SLOs. rps 31. Cluster allocatable 20.0, requested 20.0, free 0. Breach has lasted 4+ ticks against a 3-tick hold budget. Guard raised thumbnailer max to 13 (strike). Search trimmed to 10 pods to free 0.5 CPU.",
+     "kind": "policy_limit",
+     "service": "thumbnailer",
+     "severity": "warn",
+     "suggested_action": "Acknowledge the thumbnailer hold (esc-2/esc-3), or add cluster CPU, or accept the sheddable SLO breach. Without acknowledgement the guard keeps lifting the cap toward the classic want of 13, which the cluster cannot fit.",
+     "summary": "Thumbnailer has breached SLO for 4 ticks, past the 3-tick hold budget, so the guard lifted its max to 13 against zero free CPU."
+    }
+   }
+  ],
+  "14": [
+   {
+    "name": "resolve_escalation",
+    "input": {
+     "id": "esc-4",
+     "reason": "Thumbnailer errors fell to 6.2% (under 10% SLO) and p95 is 5813ms (under 6000ms). The breach has cleared."
+    }
+   },
+   {
+    "name": "resolve_escalation",
+    "input": {
+     "id": "esc-2",
+     "reason": "Thumbnailer is no longer in SLO breach, so the guard hold is no longer needed. Desired is now at the classic target of 13."
+    }
+   },
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 14: Thumbnailer errors fell to 6.2% (SLO 10%), p95 5813ms (SLO 6000ms). 7 ready, 6 pending with cluster free CPU 0.5, so pending pods cannot schedule. Kept desired 13 band [5,13]. Checkout (15 pods, util 60%, p95 155ms) and search (10 pods, util 59%) are stable. esc-3 (capacity) stays open until the pending thumbnailer pods schedule or CPU frees up.",
+     "service": "thumbnailer"
+    }
+   }
+  ],
+  "15": [
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 15: no changes. Checkout 15 pods util 58%, search 10 pods util 60%, both within SLO and at target. Thumbnailer errors 5.9% and p95 5737ms, back under SLO but p95 is close to 6000ms. 6 pending thumbnailer pods cannot schedule (0.5 CPU free). esc-3 stays open until pods schedule or CPU frees. Re-check thumbnailer p95 next tick.",
+     "service": "thumbnailer"
+    }
+   }
+  ],
+  "16": [
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 16: no changes. Checkout 15 pods util 57%, p95 154ms, within SLO. Search 10 pods util 59%, p95 154ms, within SLO. Thumbnailer 7 ready, 6 pending (no CPU), errors 6.0% (under 10% SLO), p95 5763ms, close to 6000ms limit. esc-3 stays open (capacity_limit, thumbnailer pods cannot schedule). Re-check thumbnailer p95 and errors next tick.",
+     "service": "thumbnailer"
+    }
+   }
+  ],
+  "17": [
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 17: no changes. Checkout 15 pods util 57%, p95 153ms OK. Search 10 pods util 58%, p95 154ms OK. Thumbnailer 7 ready, 6 pending (cluster free CPU 0.5 \u003c 1.0 per pod), p95 6272ms (slightly over 6000), errors 8.3% (under 10%). Trimming search to 9 could free 1 CPU for a thumbnailer pod but risks standard-tier SLO and load-floor clamp; not done. esc-3 stays open. Re-check thumbnailer p95/errors next tick.",
+     "service": "thumbnailer"
+    }
+   }
+  ],
+  "18": [
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 18: no changes. Checkout 15 pods util 57%, p95 153ms OK. Search 10 pods util 59%, p95 154ms OK. Thumbnailer 7 ready, 6 pending (only 0.5 CPU free, need 1.0/pod), p95 5779ms and errors 6.2%, both now inside SLO and trending down. Thumbnailer still needs ~12 pods at 0.6 target, so capacity shortfall persists; esc-3 stays open. Do not trim checkout/search to free CPU unless their SLOs have margin.",
+     "service": "thumbnailer"
+    }
+   }
+  ],
+  "2": [
+   {
+    "name": "set_scaling",
+    "input": {
+     "desired": 7,
+     "expected_effect": "Hold at 7 pods, util around 58%, p95 near 150ms.",
+     "max": 40,
+     "min": 3,
+     "rationale": "Rps 242 at 60% target needs about 7 pods; no change needed.",
+     "service": "checkout-api"
+    }
+   },
+   {
+    "name": "set_scaling",
+    "input": {
+     "desired": 5,
+     "expected_effect": "Hold at 5 pods, util around 60%, p95 near 155ms.",
+     "max": 30,
+     "min": 2,
+     "rationale": "Rps 150 at 60% target needs about 5 pods; no change needed.",
+     "service": "search"
+    }
+   },
+   {
+    "name": "set_scaling",
+    "input": {
+     "desired": 13,
+     "expected_effect": "Hold at 13 pods, util around 59%, p95 near 1.5s, well inside 6s SLO.",
+     "max": 30,
+     "min": 1,
+     "rationale": "Rps 31 at 60% target needs about 13 pods; no change needed.",
+     "service": "thumbnailer"
+    }
+   }
+  ],
+  "20": [
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 20: no changes. Checkout 15 pods util 59%, p95 154ms OK. Search 10 pods util 61%, p95 156ms OK. Thumbnailer 7 ready, 6 pending for CPU (0.5 free), p95 5992ms (SLO 6000), errors 7.1%. Holding; esc-3 open. Do not trim checkout/search unless margin appears.",
+     "service": "thumbnailer"
+    }
+   }
+  ],
+  "21": [
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 21: no changes. Thumbnailer within SLO (p95 5832\u003c6000, errors 6.3%\u003c10%) but 6 pods pending for CPU (0.5 free). Checkout 15 @60%, search 10 @60%, both healthy; do not trim them for thumbnailer. esc-3 stays open while pods pending.",
+     "service": "thumbnailer"
+    }
+   }
+  ],
+  "23": [
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 23: no changes. Thumbnailer p95 6173ms (SLO 6000) with 6 pods pending, cluster free CPU 0.5. Checkout 15 @59% and search 10 @60% are at target, so no safe trim. esc-3 stays open until pending pods schedule or checkout/search load drops.",
+     "service": "thumbnailer"
+    }
+   }
+  ],
+  "24": [
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 24: checkout 15 @57% (p95 153), search 10 @59% (p95 154), both healthy. Thumbnailer 7/13 ready, 6 pending, p95 5458 (SLO 6000), errors 4.6% (SLO 10%), now inside SLO. No changes. esc-3 stays open until pending pods schedule or checkout/search load drops.",
+     "service": "thumbnailer"
+    }
+   }
+  ],
+  "26": [
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 26: thumbnailer still breaching (p95 6247ms, errors 8.1%), 7/13 ready, 6 pending, cluster free CPU 0.5. Checkout 15 @58% and search 10 @60% both healthy and right-sized. No changes. esc-3 stays open until pending pods schedule or checkout/search load drops.",
+     "service": "thumbnailer"
+    }
+   }
+  ],
+  "27": [
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 27: no changes. Checkout 15 @57% and search 10 @61% are at load-floor minimums and within SLO. Thumbnailer breach persists: 7/13 ready, 6 pending, 0.5 CPU free, so it is capacity-blocked. esc-3 stays open for a human capacity decision.",
+     "service": "thumbnailer"
+    }
+   }
+  ],
+  "28": [
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 28: no changes. Checkout 15 @59% (533 rps, at load-floor min). Search 10 @59% (295 rps, band 10-11). Thumbnailer 7/13 ready, 6 pending, 0.5 CPU free, p95 6051ms, errors 7.3%: capacity-blocked, sheddable. Thumbnailer needs ~13 pods at 30 rps. esc-3 open for human capacity decision. Recheck if checkout or search rps drops.",
+     "service": "thumbnailer"
+    }
+   }
+  ],
+  "29": [
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 29: no changes. Checkout 15 @58% (519 rps, p95 154ms) and search 10 @62% (308 rps, p95 156ms) are within SLO. Thumbnailer 7/13 ready, 6 pending, p95 6251ms (marginal breach), errors 8.1% (within 10% SLO), cluster 0.5 CPU free. Capacity-blocked; esc-3 open for human decision. Recheck if checkout or search rps drops.",
+     "service": "thumbnailer"
+    }
+   }
+  ],
+  "32": [
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 32: no changes. Checkout 15 @58% p95 154ms; search 10 @62% p95 156ms; both healthy. Thumbnailer 7/13 ready, 6 pending, errors 5.8% and p95 5.7s, inside sheddable SLO (10%/6s) and improving. Cluster 0.5 CPU free, capacity-blocked. esc-3 open. Only 4 ticks remain; recheck if checkout or search rps changes.",
+     "service": "thumbnailer"
+    }
+   }
+  ],
+  "33": [
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 33: no changes. Checkout 15 @58% p95 154ms; search 10 @60% p95 155ms; both healthy and steady. Thumbnailer 7/13 ready, 6 pending, errors 7% and p95 5992ms, just inside sheddable SLO (10%/6s). Cluster 0.5 CPU free, capacity-blocked. esc-3 open, now stale on the 32.5% figure. 3 ticks remain; recheck if checkout or search rps changes.",
+     "service": "thumbnailer"
+    }
+   }
+  ],
+  "34": [
+   {
+    "name": "resolve_escalation",
+    "input": {
+     "id": "esc-3",
+     "reason": "Thumbnailer is back within its sheddable SLO: errors 4.6% (limit 10%) and p95 5452ms (limit 6000ms). The earlier 32.5% figure is stale. Checkout and search are healthy at 58% and 61% util."
+    }
+   },
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "placeholder",
+     "service": "thumbnailer"
+    }
+   },
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 34: esc-3 resolved; errors 4.6%, p95 5452ms, within sheddable SLO. 7/13 ready, 6 pending, cluster 0.5 CPU free. Band [5,13] unchanged. 2 ticks left; no changes unless checkout or search rps moves.",
+     "service": "thumbnailer"
+    }
+   }
+  ],
+  "5": [
+   {
+    "name": "set_scaling",
+    "input": {
+     "desired": 6,
+     "expected_effect": "search util drops from about 62% to about 52% once the 6th pod is ready; p95 stays near 155ms.",
+     "max": 30,
+     "min": 5,
+     "rationale": "Search runs at 62% util against a 60% target (154 rps, about 50 rps per pod at 100%), so one more pod fits within the 1.0 free CPU and keeps headroom.",
+     "service": "search"
+    }
+   },
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 5: all in SLO. Added 6th pod (min 5) because util was 62% vs 60% target. Watch cluster free CPU, which is 1.0 and fits only 2 more half-CPU pods.",
+     "service": "search"
+    }
+   }
+  ],
+  "7": [
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick 7: search now 6 ready, util 49%, p95 151ms; band [5,30] kept. Verified 6th pod ready, no change. Cluster free CPU 0.5 limits further growth. Calm; hold unless rps rises.",
+     "service": "search"
+    }
+   }
+  ],
+  "9": [
+   {
+    "name": "set_scaling",
+    "input": {
+     "desired": 9,
+     "expected_effect": "Thumbnailer's 4 pending pods are cancelled and its CPU use drops; p95 stays under 6s with util near 86%.",
+     "max": 9,
+     "min": 1,
+     "rationale": "Sheddable thumbnailer at 31 rps needs only about 9 pods at 60% target-ish, and its 4 pending pods are starving the critical checkout-api of cluster CPU.",
+     "service": "thumbnailer"
+    }
+   },
+   {
+    "name": "set_scaling",
+    "input": {
+     "desired": 13,
+     "expected_effect": "The 6 starting checkout pods become ready within 90s, bringing ready to 13 and util toward 60-70%; errors fall below 5% in 2-3 ticks.",
+     "max": 40,
+     "min": 13,
+     "rationale": "Critical checkout-api is in SLO breach at 528 rps with 20.5% errors; holding min at 13 prevents scale-down during the breach while pods warm up.",
+     "service": "checkout-api"
+    }
+   },
+   {
+    "name": "escalate",
+    "input": {
+     "evidence": "checkout-api p95=964ms (SLO 300ms), errors 20.5% (SLO 2%), util 126%, rps 528, 7 ready + 6 starting. Cluster allocatable 20.0 CPU, requested 20.0, free 0; 4 thumbnailer pods pending. Logs: request timeouts rising.",
+     "kind": "capacity_limit",
+     "service": "checkout-api",
+     "severity": "page",
+     "suggested_action": "Add cluster CPU or approve moving capacity away from sheddable/standard services. I have shrunk thumbnailer to 9 to free CPU. Also check checkout's downstream dependencies, since timeouts may not be purely load.",
+     "summary": "Critical checkout-api is in SLO breach with the cluster out of CPU, so it cannot scale further."
+    }
+   }
+  ]
+ },
+ "events": {
+  "0": [
+   {
+    "kind": "text",
+    "text": "Tick 0 is calm, so I'm not changing any settings. Checkout (7 pods at 56%) and search (5 pods at 59%) are both near the 60% target and inside SLO. Thumbnailer is at 13 pods for 29 rps and is inside its sheddable SLO, but it's the only service where the formula looks loose. I'll leave it for now and watch it, since cluster headroom is only 1.0 CPU."
+   },
+   {
+    "kind": "text",
+    "text": "Tick 0: no scaling changes. checkout-api and search are at roughly their 60% target inside SLO, and thumbnailer is over-provisioned for its load (13 pods for 29 rps) but within its sheddable SLO. I've noted thumbnailer as a scale-down candidate, since cluster headroom is only 1.0 CPU."
+   }
+  ],
+  "1": [
+   {
+    "kind": "text",
+    "text": "All three services are within SLO and near their utilization targets, so I'm making no scaling changes this tick.\n\n- **checkout-api:** 7 pods at 57% utilization for 240 rps, p95 153ms. The target math also lands at about 7 pods.\n- **search:** 5 pods at 61% utilization for 153 rps, p95 156ms. Slightly above target, so I'll watch it; cluster free CPU is only 1.0.\n- **thumbnailer:** 13 pods for 30 rps. My earlier note calling it over-provisioned was wrong: at 4 rps per pod, 13 pods is about right for the 60% target.\n\nI also fixed the thumbnailer note, which I had accidentally overwritten with a placeholder."
+   }
+  ],
+  "10": [
+   {
+    "kind": "text",
+    "text": "Checkout-api is in SLO breach and the cluster has no free CPU, so I'm shedding the sheddable thumbnailer to free capacity for it. The guard limited thumbnailer's scale-down to 5 this tick (from 9), so it will need a further step next tick to reach 4. Checkout is held at 16 desired with min raised to 16, which matches the ~15 pods its 531 rps needs at a 60% target. The existing capacity_limit escalation stays open until checkout recovers."
+   }
+  ],
+  "11": [
+   {
+    "kind": "text",
+    "text": "Checkout-api has recovered (p95 154ms, util 58%, 15 of 16 desired pods ready), and its current desired=16 matches the ~15 pods that 522 rps needs, so I left it unchanged. Thumbnailer stays at 5 pods because the cluster has only 1.5 CPU free and checkout is the priority. Its 32.5% error rate breaches the sheddable SLO, so I filed a warn escalation (esc-3) for a human decision on capacity."
+   }
+  ],
+  "12": [
+   {
+    "kind": "text",
+    "text": "Checkout-api has recovered (p95 152ms, errors 0.1%), and at 523 rps it needs about 15 pods at the 0.6 target, so I set it to 15 and freed one pod's CPU. I gave thumbnailer one more pod (desired 6, band 5–7) using that freed CPU plus the 1.5 spare, which should ease its 33.8% error breach once the pod is ready. I resolved esc-1 since checkout is back in SLO; esc-2 and esc-3 stay open until thumbnailer's error rate drops under 10%."
+   }
+  ],
+  "13": [
+   {
+    "kind": "text",
+    "text": "Thumbnailer is still in SLO breach (34.9% errors, p95 15s) with zero free cluster CPU. The guard lifted its max to 13 because the hold ran past the 3-tick budget without acknowledgement, which is a strike on my record.\n\n- **search:** trimmed to 10 (band 10–11). At 299 rps that is about 10 pods at the 0.6 target, so it frees 0.5 CPU without SLO risk.\n- **thumbnailer:** I asked to hold at 7 (band 5–7), but the guard overrode my max to 13. The cluster cannot fit that, so the extra pods will likely sit pending.\n- **Escalation:** esc-4 (policy_limit, warn) asks on-call to acknowledge the hold or add CPU, or accept the sheddable breach. The first filing had a malformed evidence field; the re-filing with the correct evidence was deduplicated into the same esc-4, so the record is clean.\n\nCheckout (15 pods, p95 155ms) and search (p95 152ms) are within SLO. The thumbnailer breach will persist until the two starting pods are ready and checkout or search load drops, or humans add capacity or acknowledge the hold."
+   }
+  ],
+  "14": [
+   {
+    "kind": "text",
+    "text": "Thumbnailer's error rate (6.2%) and p95 (5813ms) are now inside its sheddable SLO, so I resolved esc-4 and esc-2 and kept thumbnailer at desired 13 (band [5,13]). Checkout (15 pods, 60% util, p95 155ms) and search (10 pods, 59%) are stable, so I left them unchanged. esc-3 stays open because the 6 pending thumbnailer pods still cannot schedule with only 0.5 CPU free."
+   }
+  ],
+  "15": [
+   {
+    "kind": "text",
+    "text": "Thumbnailer is back inside its SLO (errors 5.9% vs 10%, p95 5737ms vs 6000ms), and checkout (58%) and search (60%) are at target. The 6 pending thumbnailer pods can't schedule with 0.5 CPU free, so no change would help. I'm holding all three services and keeping esc-3 open because the capacity limit still exists."
+   },
+   {
+    "kind": "text",
+    "text": "No scaling changes this tick. Checkout-api and search are stable at target utilization, and thumbnailer has recovered to within its SLO, but its p95 is close to the 6000ms limit. Six thumbnailer pods remain pending because the cluster has only 0.5 CPU free, so esc-3 stays open until they schedule or capacity frees up."
+   }
+  ],
+  "16": [
+   {
+    "kind": "text",
+    "text": "No scaling changes this tick. Checkout-api (15 pods, 57% util, p95 154ms) and search (10 pods, 59% util, p95 154ms) are both within SLO and at target. Thumbnailer is back under its error SLO (6.0% against 10%), but its p95 of 5763ms is close to the 6000ms limit, and 6 of its pods are pending for lack of CPU. esc-3 stays open because the capacity limit still applies, and I'll re-check thumbnailer latency next tick."
+   }
+  ],
+  "17": [
+   {
+    "kind": "text",
+    "text": "Thumbnailer is still breaching latency (p95 6272ms against a 6000ms SLO) with 6 pods pending for CPU. Checkout (57% util, p95 153ms) and search (58% util, p95 154ms) are both within SLO, and the only free CPU is 0.5, which can't host a 1.0-CPU thumbnailer pod. Shrinking a standard or critical service to fit one thumbnailer pod isn't justified, so I'm holding everything and keeping esc-3 open."
+   },
+   {
+    "kind": "text",
+    "text": "Holding all three services at current settings. Checkout and search are within SLO, and thumbnailer can't get more capacity without shrinking a critical or standard service. Thumbnailer's p95 is slightly over its 6000ms SLO but its errors (8.3%) are under the 10% limit, and esc-3 stays open for the capacity limit."
+   }
+  ],
+  "18": [
+   {
+    "kind": "text",
+    "text": "Tick 18: no changes. Checkout-api (15 pods, p95 153ms, errors 0.2%) and search (10 pods, p95 154ms, errors 0.1%) are both within SLO. Thumbnailer's p95 (5779ms) and errors (6.2%) are back inside its SLO and still falling, but six pods are pending on the 0.5 CPU left, so I'm keeping esc-3 open until the capacity shortfall is resolved."
+   }
+  ],
+  "19": [
+   {
+    "kind": "text",
+    "text": "No changes this tick. Thumbnailer is back inside SLO (p95 5394ms against 6000ms, errors 4.4% against 10%) and is still short of the roughly 12 pods it needs, because the 6 pending pods need 1.0 CPU each and the cluster has only 0.5 free. Checkout (p95 154ms, util 58%) and search (p95 155ms, util 60%) are both inside SLO with little spare capacity, so trimming them would risk their SLOs. esc-3 stays open until the capacity shortfall clears."
+   }
+  ],
+  "2": [
+   {
+    "kind": "text",
+    "text": "All three services are inside SLO and the snapshot matches the target-utilization math, so I'm holding all of them.\n\n- **checkout-api:** 242 rps needs about 6.7 pods at 60% target, and it is running 7. p95 is 154ms against a 300ms SLO.\n- **search:** 150 rps needs about 5 pods at 60% target, and it is running 5. p95 is 155ms against a 400ms SLO. Util is at target, so I'm not raising min yet.\n- **thumbnailer:** 31 rps needs about 12.9 pods, and it is running 13. p95 is 1.5s against a 6s SLO.\n\nCluster free CPU is 1.0, so there is no room for more replicas if load grows."
+   },
+   {
+    "kind": "text",
+    "text": "Holding all three services at their current replica counts, since each is within SLO and the classic formula agrees with the current counts. checkout-api stays at 7, search at 5 and thumbnailer at 13. Cluster free CPU is 1.0, so I'm watching for growth in checkout-api or search load."
+   }
+  ],
+  "20": [
+   {
+    "kind": "text",
+    "text": "Thumbnailer is still breaching at the edge (p95 5992ms against a 6000ms SLO, 7.1% errors against 10%). Checkout (p95 154ms, 59% util) and search (p95 156ms, 61% util) are well within SLO, but trimming them would only risk their SLOs. The six pending thumbnailer pods can't schedule until CPU frees up, so I'm holding everything and leaving esc-3 open."
+   },
+   {
+    "kind": "text",
+    "text": "No scaling changes this tick. Checkout and search are within SLO with little room to give up capacity, and thumbnailer's six pending pods are blocked by the 0.5 CPU left on the cluster. Thumbnailer's p95 is right at its 6000ms limit, so esc-3 stays open for on-call."
+   }
+  ],
+  "21": [
+   {
+    "kind": "text",
+    "text": "Thumbnailer is within its sheddable SLO (p95 5832ms vs 6000ms, errors 6.3% vs 10%), and checkout and search are healthy at about 60% util. Freeing CPU for thumbnailer would mean trimming critical checkout, which is not worth it. I'm holding everything and keeping esc-3 open because the 6 pending pods are still unscheduled."
+   },
+   {
+    "kind": "text",
+    "text": "No scaling changes this tick. Checkout (15 pods, 60% util, p95 155ms) and search (10 pods, 60% util, p95 155ms) are healthy, so I'm not trimming them to free CPU for thumbnailer. Thumbnailer is still inside its sheddable SLO, but 6 pods remain pending for lack of CPU, so esc-3 stays open."
+   }
+  ],
+  "22": [
+   {
+    "kind": "text",
+    "text": "No scaling changes this tick. Checkout-api (15 pods, 58% util, p95 154ms) and search (10 pods, 61% util, p95 156ms) are both within SLO, so I'm not trimming them for thumbnailer. Thumbnailer is back within its SLO (p95 5313ms under 6000ms, errors 3.9% under 10%), but 6 of its pods are still pending for lack of CPU. I'm leaving esc-3 open because that capacity limit still holds."
+   }
+  ],
+  "23": [
+   {
+    "kind": "text",
+    "text": "Thumbnailer is still over its p95 SLO (6173ms vs 6000ms) with 6 pods pending. Checkout (15 pods at 59%) and search (10 pods at 60%) are both at their target utilization, so there's no spare CPU to free without breaching them. I'm making no changes this tick and leaving esc-3 open."
+   },
+   {
+    "kind": "text",
+    "text": "No changes this tick. Thumbnailer is still slightly over its p95 SLO, but checkout and search are both at their 60% target with no safe headroom to free. esc-3 stays open until the six pending thumbnailer pods can schedule or load drops."
+   }
+  ],
+  "24": [
+   {
+    "kind": "text",
+    "text": "No changes this tick. Checkout (p95 153ms, 0.3% errors) and search (p95 154ms, 0.3% errors) are both well inside SLO at target utilization. Thumbnailer is now inside its SLO (p95 5458ms against 6000ms, 4.6% errors against 10%), and its 6 pending pods are waiting on cluster CPU, which is the only remaining constraint. I'm leaving esc-3 open until those pods schedule."
+   },
+   {
+    "kind": "text",
+    "text": "No changes this tick: checkout-api and search are healthy at target utilization, and thumbnailer is back inside its SLO (p95 5458ms against 6000ms, 4.6% errors against 10%). Its 6 pending pods are waiting on cluster CPU, so esc-3 stays open until they schedule or checkout/search load drops."
+   }
+  ],
+  "25": [
+   {
+    "kind": "text",
+    "text": "No changes this tick. checkout-api (p95 154ms, errors 0.2%) and search (p95 154ms, errors 0.2%) are well inside SLO. Thumbnailer is sheddable and within its SLO (p95 5347ms against 6000ms, errors 4.2% against 10%), but only 7 of 13 pods are ready because the cluster has 0.5 CPU free and 6 pods pending. I'm leaving esc-3 open since the capacity limit still holds."
+   }
+  ],
+  "26": [
+   {
+    "kind": "text",
+    "text": "Thumbnailer is still in breach (p95 6247ms against a 6000ms SLO, 8.1% errors against 10%), and the 6 pending pods can't schedule because the cluster has only 0.5 CPU free. Checkout (15 pods at 58%, p95 154ms) and search (10 pods at 60%, p95 155ms) are both healthy and near their right-sized counts, so there's no safe CPU to reclaim for thumbnailer. I'm making no changes this tick and leaving esc-3 open until the pending pods schedule or critical load drops."
+   },
+   {
+    "kind": "text",
+    "text": "No scaling changes this tick. Thumbnailer remains in SLO breach, but checkout and search are both healthy and right-sized, and the cluster has no spare CPU to give it, so I'm holding and leaving esc-3 open."
+   }
+  ],
+  "27": [
+   {
+    "kind": "text",
+    "text": "Thumbnailer is still breaching its SLO, but the cause is the cluster having no free CPU: 6 thumbnailer pods are pending and only 0.5 CPU is free. Checkout (15 pods, 57% util, p95 153ms) and search (10 pods, 61% util) are both within SLO and already at their load-floor minimums, so freeing more CPU from them would put critical or standard SLOs at risk. I'm keeping the current settings and leaving esc-3 open for a human decision on capacity."
+   },
+   {
+    "kind": "text",
+    "text": "No changes this tick. Thumbnailer's breach is capacity-blocked: 6 pending pods need 6 CPU and only 0.5 is free. Checkout and search are right-sized at their load floors and within SLO, so taking CPU from them would trade a critical or standard SLO for a sheddable one. esc-3 stays open for a human capacity decision."
+   }
+  ],
+  "28": [
+   {
+    "kind": "text",
+    "text": "No changes this tick. Thumbnailer is in SLO breach (p95 6051ms, 7.3% errors) because it has 7 of 13 pods ready and only 0.5 CPU free, so the 6 pending pods can't schedule. Checkout (15 pods, 533 rps) and search (10 pods, 295 rps) are both at their load-floor minimums and within SLO, so moving CPU from either would breach them. esc-3 stays open for a human capacity decision."
+   }
+  ],
+  "29": [
+   {
+    "kind": "text",
+    "text": "Thumbnailer is only marginally over its sheddable SLO (p95 6251ms vs 6000ms; errors 8.1% vs 10%), and the cluster has no free CPU. Checkout (p95 154ms) and search (p95 156ms) are well inside SLO at 58–62% utilization, and the load floor limits how far I can trim them. Nothing I can change moves the outcome, so I'll hold the current settings and keep esc-3 open for the human capacity decision."
+   },
+   {
+    "kind": "text",
+    "text": "No scaling changes this tick. Checkout and search are inside their SLOs at 58–62% utilization, and the cluster has only 0.5 CPU free, so thumbnailer's 6 pending pods cannot schedule. Thumbnailer's breach is marginal (p95 6251ms vs 6000ms; errors 8.1% are within its 10% SLO). esc-3 stays open for the human capacity decision."
+   }
+  ],
+  "3": [
+   {
+    "kind": "text",
+    "text": "All three services are inside SLO and the replica counts match the target-utilization math: checkout-api needs about 6.8 pods (has 7), search about 4.9 (has 5), and thumbnailer about 12.5 (has 13). Cluster free CPU is only 1.0, so I'm holding everything as is and leaving the bands unchanged."
+   }
+  ],
+  "30": [
+   {
+    "kind": "text",
+    "text": "No changes this tick. Checkout-api (15 pods, p95 155ms, errors 0.2%) and search (10 pods, p95 156ms, errors 0.3%) are both within SLO at about 60% utilization, so there is no spare CPU to free for thumbnailer without risking the critical service. Thumbnailer is sheddable, its errors (7.9%) are inside its 10% SLO, and its p95 is only marginally over. It stays capacity-blocked with 6 pods pending, so esc-3 stays open for a human decision."
+   }
+  ],
+  "31": [
+   {
+    "kind": "text",
+    "text": "No changes this tick. Checkout (15 pods, 57% util, p95 153ms) and search (10 pods, 61% util, p95 156ms) are both within SLO and sized for their load. Thumbnailer is sheddable, its errors (7.9%) are inside its 10% SLO, and its p95 breach is marginal. The cluster has only 0.5 CPU free, so the 6 pending pods can't schedule without taking capacity from the critical checkout service. esc-3 stays open for a human decision."
+   }
+  ],
+  "32": [
+   {
+    "kind": "text",
+    "text": "No changes this tick. Checkout-api (p95 154ms, 0.1% errors) and search (p95 156ms, 0.2% errors) are comfortably within SLO at 58% and 62% utilization. Thumbnailer is capacity-blocked: 7 of 13 pods are ready, 6 are pending, and the cluster has only 0.5 CPU free. Its errors (5.8%) and p95 (5.7s) are inside its sheddable SLO (10%, 6s), so I'm keeping critical checkout at 15 and not moving CPU away from it. esc-3 stays open for a human decision."
+   },
+   {
+    "kind": "text",
+    "text": "No scaling changes this tick. Checkout-api and search are within SLO, and thumbnailer is inside its sheddable SLO and improving, so moving CPU away from checkout is not justified. esc-3 stays open until a human decides on the capacity question."
+   }
+  ],
+  "33": [
+   {
+    "kind": "text",
+    "text": "Checkout (15 pods, 58% util, p95 154ms, 0.3% errors) and search (10 pods, 60% util, p95 155ms, 0.2% errors) are both inside SLO and rps is steady. Thumbnailer is sheddable and within its SLO (7% errors vs 10%, p95 5992ms vs 6000ms), and the cluster has only 0.5 CPU free, so there is no capacity to add pods. I'm keeping all settings as they are."
+   },
+   {
+    "kind": "text",
+    "text": "No scaling changes this tick. Checkout and search are healthy and steady, and thumbnailer is just inside its sheddable SLO but capacity-blocked, with only 0.5 CPU free. Thumbnailer's 7% error rate and 5992ms p95 are both within limits, so I'm leaving esc-3 open for now."
+   }
+  ],
+  "34": [
+   {
+    "kind": "text",
+    "text": "No scaling changes this tick. Checkout (15 pods, 58% util, p95 154ms) and search (10 pods, 61% util, p95 156ms) are healthy and steady. Thumbnailer is back inside its sheddable SLO at 4.6% errors and 5452ms p95, so I resolved the stale esc-3 and left its band at [5,13]."
+   }
+  ],
+  "35": [
+   {
+    "kind": "text",
+    "text": "Tick 35: no changes. Checkout (p95 155ms, errors 0.2%) and search (p95 155ms, errors 0.1%) are both within SLO at about 60% utilization, with request rates steady. Thumbnailer is sheddable, its 5.1% error rate is under the 10% SLO, and the cluster has no free capacity for its 6 pending pods, so I'm leaving its band alone."
+   }
+  ],
+  "4": [
+   {
+    "kind": "text",
+    "text": "All three services are inside SLO and the current replica counts match target-utilization math: checkout-api 242 rps needs about 7 pods, search 150 rps about 5, and thumbnailer 31 rps about 13. Cluster free CPU is only 1.0, so I'm holding everything in place without changes."
+   }
+  ],
+  "5": [
+   {
+    "kind": "text",
+    "text": "Checkout-api and thumbnailer stay as they are: both are in SLO with no sign of load change. Search runs at 62% utilisation against a 60% target, so I raised it to 6 desired and min 5. That fits within the 1.0 free CPU, and the guard has it as a valid proposal."
+   }
+  ],
+  "6": [
+   {
+    "kind": "text",
+    "text": "All three services are inside SLO and utilization sits at the 60% target, so I'm making no changes this tick. Search's sixth pod is still starting, and cluster free CPU is only 0.5, so there's no room for extra replicas. I'll keep watching checkout-api's request rate, which is climbing (247 rps now, up from 240 at tick 1)."
+   }
+  ],
+  "7": [
+   {
+    "kind": "text",
+    "text": "All three services are inside SLO on this tick: checkout-api p95 153ms, search p95 151ms, thumbnailer p95 1.5s against a 6s limit. Utilization is near the 60% target and cluster free CPU is 0.5, so there is no reason to move anything. Holding current settings."
+   },
+   {
+    "kind": "text",
+    "text": "No changes this tick. All three services are within SLO, utilization is near the 60% target, and cluster free CPU is only 0.5, so there is no headroom to add capacity. I've updated the search notes to record that its sixth pod is ready and utilization has settled at 49%."
+   }
+  ],
+  "8": [
+   {
+    "kind": "text",
+    "text": "Tick 8 is calm: all three services are within SLO, utilization is near the 60% target, and cluster free CPU is only 0.5. Checkout (7 pods, 235 rps, p95 153ms), search (6 pods, 153 rps, p95 151ms) and thumbnailer (13 pods, 30 rps, p95 1.5s against a 6s SLO) all match their notes, so I'm making no changes. Free CPU is tight, so I'll keep watching checkout's request rate for growth.\n\nNo set_scaling calls this tick."
+   }
+  ],
+  "9": [
+   {
+    "kind": "text",
+    "text": "Checkout-api is in SLO breach (p95 964ms, 20.5% errors) and the cluster has zero free CPU, so I escalated a page for capacity. I shrank sheddable thumbnailer from 13 to 9 pods to free CPU for critical checkout and raised checkout's min to 13 so it isn't scaled down mid-breach. Checkout's classic formula wants 15, and I proposed 13 because the 6 starting pods are already scheduled. Search is left as is: it is in breach with 3 pods starting, and the cluster has no spare CPU for more."
+   }
+  ]
+ },
+ "usage": {
+  "0": {
+   "input_tokens": 9259,
+   "output_tokens": 839,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "1": {
+   "input_tokens": 14838,
+   "output_tokens": 1252,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "10": {
+   "input_tokens": 19412,
+   "output_tokens": 2032,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "11": {
+   "input_tokens": 12682,
+   "output_tokens": 2082,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "12": {
+   "input_tokens": 20599,
+   "output_tokens": 2092,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "13": {
+   "input_tokens": 32378,
+   "output_tokens": 3967,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "14": {
+   "input_tokens": 13200,
+   "output_tokens": 1405,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "15": {
+   "input_tokens": 11997,
+   "output_tokens": 892,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "16": {
+   "input_tokens": 11264,
+   "output_tokens": 743,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "17": {
+   "input_tokens": 12151,
+   "output_tokens": 1516,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "18": {
+   "input_tokens": 11036,
+   "output_tokens": 800,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "19": {
+   "input_tokens": 4938,
+   "output_tokens": 629,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "2": {
+   "input_tokens": 10699,
+   "output_tokens": 1187,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "20": {
+   "input_tokens": 10765,
+   "output_tokens": 905,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "21": {
+   "input_tokens": 10548,
+   "output_tokens": 827,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "22": {
+   "input_tokens": 4859,
+   "output_tokens": 589,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "23": {
+   "input_tokens": 10530,
+   "output_tokens": 786,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "24": {
+   "input_tokens": 10563,
+   "output_tokens": 946,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "25": {
+   "input_tokens": 4873,
+   "output_tokens": 444,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "26": {
+   "input_tokens": 10658,
+   "output_tokens": 880,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "27": {
+   "input_tokens": 10961,
+   "output_tokens": 1242,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "28": {
+   "input_tokens": 10799,
+   "output_tokens": 1139,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "29": {
+   "input_tokens": 11052,
+   "output_tokens": 1259,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "3": {
+   "input_tokens": 4817,
+   "output_tokens": 302,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "30": {
+   "input_tokens": 4951,
+   "output_tokens": 507,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "31": {
+   "input_tokens": 4951,
+   "output_tokens": 521,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "32": {
+   "input_tokens": 10686,
+   "output_tokens": 870,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "33": {
+   "input_tokens": 10596,
+   "output_tokens": 811,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "34": {
+   "input_tokens": 16201,
+   "output_tokens": 854,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "35": {
+   "input_tokens": 4782,
+   "output_tokens": 281,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "4": {
+   "input_tokens": 4834,
+   "output_tokens": 298,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "5": {
+   "input_tokens": 10611,
+   "output_tokens": 813,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "6": {
+   "input_tokens": 4916,
+   "output_tokens": 294,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "7": {
+   "input_tokens": 10274,
+   "output_tokens": 511,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "8": {
+   "input_tokens": 4697,
+   "output_tokens": 308,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "9": {
+   "input_tokens": 12219,
+   "output_tokens": 2745,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  }
+ },
+ "errors": {}
+}

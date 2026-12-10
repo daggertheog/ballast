@@ -22,7 +22,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/daggertheog/ballast/internal/ballast"
+	"github.com/daggertheog/ballast/pkg/ballast"
 )
 
 //go:embed static
