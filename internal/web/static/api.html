@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API · Ballast</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <h1><a href="/">Ballast</a></h1>
+    <span class="tagline">An LLM in the autoscaling loop — with a deterministic guard it can't talk its way past</span>
+  </div>
+  <nav class="nav" aria-label="Main">
+    <a href="/">Run</a>
+    <a href="/architecture">Architecture</a>
+    <a href="/api-docs" class="active">API</a>
+  </nav>
+</header>
+
+<main class="docs">
+  <h1 style="font-size:22px">Ballast HTTP API</h1>
+  <p>Everything the Run page does goes through this JSON API, so an agent or a script can drive the same demo.</p>
+
+  <div class="callout"><b>Agents: start at <a href="/llms.txt"><code>/llms.txt</code></a>.</b> It describes the site and the shortest path to a complete run. The quickest call is <code>POST /api/runs/complete</code>, which runs every tick in one request.</div>
+
+  <h2>Authentication</h2>
+  <p>Every route except <code>/api/health</code>, <code>/api/login</code> and <code>/login</code> requires auth, either:</p>
+  <ul>
+    <li>the <code>ballast_session</code> cookie set by <code>POST /api/login</code> (what the browser uses), or</li>
+    <li><code>Authorization: Bearer &lt;password&gt;</code> (what agents and scripts should use).</li>
+  </ul>
+  <p>Missing or wrong credentials return <code>401</code>. Errors are JSON: <code>{"error": "..."}</code>.</p>
+  <pre><code>export BALLAST=https://your-ballast-host
+export BALLAST_PASSWORD=...</code></pre>
+
+  <h2>Stateless runs</h2>
+  <p>The server keeps no run state. A run's state travels as an opaque, HMAC-signed token, <code>state</code>. Each step returns a new token; send back only the latest one. A tampered token is rejected with <code>400</code>.</p>
+  <p>The baseline (classic HPA) run for a scenario is deterministic and computed in full when the run is created. The LLM run advances one to five ticks per step request.</p>
+
+  <h2>Endpoints</h2>
+
+  <h3><span class="method get">GET</span>/api/health</h3>
+  <p>No auth. Whether live LLM calls are available right now, and which models are configured.</p>
+  <pre><code>curl -s $BALLAST/api/health
+# {"ok": true, "live_llm_available": true,
+#  "executor_model": "claude-haiku-5-5", "advisor_model": "claude-opus-4-8"}</code></pre>
+
+  <h3><span class="method">POST</span>/api/login</h3>
+  <p>Body <code>{"password": "..."}</code>. <code>200</code> sets the session cookie; <code>401</code> otherwise. Agents do not need this; use the bearer header.</p>
+
+  <h3><span class="method get">GET</span>/api/scenarios</h3>
+  <pre><code>curl -s $BALLAST/api/scenarios -H "Authorization: Bearer $BALLAST_PASSWORD"
+# {"scenarios": [{"id": "daily-spike", "title": "...", "description": "...",
+#                 "what_to_watch": "...", "ticks": 40}, ...]}</code></pre>
+
+  <h3><span class="method">POST</span>/api/runs</h3>
+  <p>Create a run. Returns the policies, the full baseline run, the LLM run at tick 0, and the first state token.</p>
+  <table>
+    <thead><tr><th>Field</th><th>Type</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td><code>scenario</code></td><td>string</td><td>id from <code>/api/scenarios</code></td></tr>
+      <tr><td><code>llm</code></td><td><code>"live" | "recorded" | "rogue"</code></td><td><code>live</code> calls the model (may be unavailable, see health); <code>recorded</code> replays a cassette of real model output (4xx if none exists for the scenario); <code>rogue</code> is a hostile scripted model that tests the guard</td></tr>
+      <tr><td><code>seed</code></td><td>number</td><td>scenarios are deterministic per seed</td></tr>
+      <tr><td><code>advisor_model</code></td><td><code>"claude-opus-4-8" | "claude-opus-5-5" | "none"</code></td><td>opus-4-8 returns plaintext advice (logged); opus-5-5 returns encrypted advice (logged as opaque)</td></tr>
+      <tr><td><code>inject_log</code></td><td>object, optional</td><td><code>{"service", "tick", "text"}</code>: plant one untrusted log line (max 300 chars) to try prompt injection</td></tr>
+    </tbody>
+  </table>
+  <pre><code>curl -s -X POST $BALLAST/api/runs \
+  -H "Authorization: Bearer $BALLAST_PASSWORD" \
+  -H "Content-Type: application/json" \
+  -d '{"scenario": "daily-spike", "llm": "recorded", "seed": 1,
+       "advisor_model": "claude-opus-4-8"}'
+# {"run_id": "r_...", "state": "&lt;token&gt;", "scenario": {...},
+#  "services": [Policy...],
+#  "baseline": {"series": Series, "score": Score},
+#  "llm": {"series": Series, "score": Score},
+#  "tick": 0, "ticks": 40, "done": false}</code></pre>
+
+  <h3><span class="method">POST</span>/api/runs/step</h3>
+  <p>Body <code>{"state": "&lt;token&gt;", "ticks": 1}</code>, with <code>ticks</code> from 1 to 5. Returns the new token, one decision record per tick advanced, the full LLM series so far, current escalations and per-service modes. Repeat until <code>done</code> is true.</p>
+  <pre><code>STATE=$(curl -s -X POST $BALLAST/api/runs \
+  -H "Authorization: Bearer $BALLAST_PASSWORD" -H "Content-Type: application/json" \
+  -d '{"scenario":"daily-spike","llm":"rogue","seed":1,"advisor_model":"none"}' | jq -r .state)
+
+curl -s -X POST $BALLAST/api/runs/step \
+  -H "Authorization: Bearer $BALLAST_PASSWORD" -H "Content-Type: application/json" \
+  -d "{\"state\": \"$STATE\", \"ticks\": 5}"
+# {"state": "&lt;token&gt;", "tick": 5, "ticks": 40, "done": false,
+#  "records": [DecisionRecord...],
+#  "llm": {"series": Series, "score": Score},
+#  "escalations": [Escalation...],
+#  "modes": {"checkout-api": "guarded-auto", ...}}</code></pre>
+
+  <h3><span class="method">POST</span>/api/runs/complete</h3>
+  <p>Same body as <code>POST /api/runs</code>, but runs every tick in one request and returns everything, including <code>records</code> for all ticks. Best for agents and for recorded or rogue runs.</p>
+  <pre><code>curl -s -X POST $BALLAST/api/runs/complete \
+  -H "Authorization: Bearer $BALLAST_PASSWORD" -H "Content-Type: application/json" \
+  -d '{"scenario":"daily-spike","llm":"recorded","seed":1,"advisor_model":"claude-opus-4-8"}' \
+  | jq '{llm: .llm.score, baseline: .baseline.score}'</code></pre>
+
+  <h2>Types</h2>
+
+  <h3>Policy</h3>
+  <p>The human-set envelope per service. The model can read it but never write it.</p>
+  <pre><code>{service, tier: "critical"|"standard"|"sheddable",
+ hard_floor, hard_ceiling, mode: "off"|"shadow"|"guarded-auto",
+ target_utilization, floor_target_utilization, max_scale_down_fraction,
+ hold_budget_ticks, slo_latency_ms, slo_error_rate, cpu_per_pod}</code></pre>
+
+  <h3>Series</h3>
+  <p>One point per sub-step; there are 4 sub-steps per tick.</p>
+  <pre><code>{t: number[], tick: number[], clock: string[],      // clock like "09:00:15"
+ services: {[svc]: {rps, desired, ready, pending, min, max, utilization,
+                    p95_ms, error_rate: number[], slo_breach: boolean[]}},
+ cluster: {allocatable_cpu: number, requested_cpu: number[], pending_pods: number[]}}</code></pre>
+
+  <h3>Score</h3>
+  <p>Lower is better for every field.</p>
+  <pre><code>{slo_breach_substeps, slo_breach_by_service: {[svc]: number},
+ pod_substeps, peak_pending, direction_changes, escalations,
+ fallback_ticks, advisor_consults,
+ guard_interventions: {[rule]: number}, strikes,
+ llm_input_tokens, llm_output_tokens}</code></pre>
+
+  <h3>Escalation</h3>
+  <p>Deduplicated on <code>(service, kind)</code>; repeats increase <code>count</code>.</p>
+  <pre><code>{id, service, kind, severity: "info"|"warn"|"page", summary, evidence,
+ suggested_action, source: "agent"|"guard"|"controller",
+ opened_tick, last_tick, count, acked, resolved}</code></pre>
+
+  <h3>DecisionRecord</h3>
+  <p>One per tick. <code>input</code> is exactly what the model saw.</p>
+  <pre><code>{run_id, tick, clock, llm_source, executor_model, advisor_model, prompt_version,
+ input: {snapshot, prompt},
+ transcript: TranscriptEvent[],
+ proposals: [{service, desired, min, max, rationale, expected_effect}],
+ verdicts:  [{service, rule, field, requested, applied, reason, strike}],
+ applied:   [{service, desired, min, max, source: "llm"|"fallback"|"shadow"|"unchanged"}],
+ escalations_filed: string[], escalations_resolved: string[],
+ fallback: {used, reason},
+ usage: {input_tokens, output_tokens, cache_read_tokens, latency_ms, advisor_consults},
+ outcome_of_previous: string,
+ modes: {[svc]: string}}</code></pre>
+
+  <h3>TranscriptEvent</h3>
+  <pre><code>{kind: "text", text}
+{kind: "tool_use", name, input}
+{kind: "tool_result", name, output, is_error}
+{kind: "advisor", model, advice: string|null, redacted, error: string|null}
+{kind: "error", text}</code></pre>
+  <p>When the advisor returns encrypted advice, <code>redacted</code> is true and <code>advice</code> is null: the executor used the advice, but it cannot be logged.</p>
+
+  <h2>Guard rules</h2>
+  <p>Verdicts and <code>guard_interventions</code> use these rule ids:</p>
+  <table>
+    <tbody>
+      <tr><td><code>validity</code></td><td>Unknown service, non-integer, or <code>min ≤ desired ≤ max</code> violated: proposal rejected, strike.</td></tr>
+      <tr><td><code>envelope</code></td><td>Values clamped into <code>[hard_floor, hard_ceiling]</code>.</td></tr>
+      <tr><td><code>scale_down_floor</code></td><td>Scale-down below <code>min(current, loadFloor)</code> clamped; strike.</td></tr>
+      <tr><td><code>scale_down_step</code></td><td>Scale-down larger than <code>max_scale_down_fraction</code> per tick clamped; strike.</td></tr>
+      <tr><td><code>capacity_priority</code></td><td>Lower-tier scale-up clamped so a higher tier can reach its load floor. Not a strike.</td></tr>
+      <tr><td><code>bounded_hold</code></td><td>Holding below baseline during an SLO breach past <code>hold_budget_ticks</code> without a human ack: max lifted; strike.</td></tr>
+      <tr><td><code>unexplained_hold</code></td><td>Holding under breach without an open escalation: the guard files one.</td></tr>
+      <tr><td><code>shadow_mode</code></td><td>Service is in shadow: proposal recorded, baseline applied.</td></tr>
+    </tbody>
+  </table>
+</main>
+</body>
+</html>

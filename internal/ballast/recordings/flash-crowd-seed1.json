@@ -1,0 +1,744 @@
+{
+ "scenario": "flash-crowd",
+ "seed": 1,
+ "executor": "claude-haiku-5-5",
+ "advisor": "claude-opus-4-8",
+ "calls": {
+  "0": [
+   {
+    "name": "set_scaling",
+    "input": {
+     "desired": 7,
+     "expected_effect": "Stay around 7 pods, util near 56-60%, p95 about 150ms.",
+     "max": 12,
+     "min": 4,
+     "rationale": "234 rps at 60 rps/pod and 0.6 target needs about 6.5 pods, so 7 is right with headroom.",
+     "service": "checkout-api"
+    }
+   },
+   {
+    "name": "set_scaling",
+    "input": {
+     "desired": 5,
+     "expected_effect": "Stay around 5 pods, util near 59%, p95 about 150ms.",
+     "max": 12,
+     "min": 3,
+     "rationale": "147 rps at 50 rps/pod and 0.6 target needs about 4.9 pods, so 5 is right.",
+     "service": "search"
+    }
+   },
+   {
+    "name": "set_scaling",
+    "input": {
+     "desired": 9,
+     "expected_effect": "Stay around 9 pods, util near 55%, p95 about 1.5s, well within 6s SLO.",
+     "max": 15,
+     "min": 2,
+     "rationale": "20 rps at 4 rps/pod and 0.6 target needs about 8.3 pods, so 9 is right.",
+     "service": "thumbnailer"
+    }
+   },
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "placeholder",
+     "service": "checkout-api"
+    }
+   }
+  ],
+  "1": [
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Baseline tick1: rps 240, 7 pods, util 57%, p95 153ms, ~60 rps/pod at 100%. Formula suggests ~7 pods. Calm; hold unless rps rises.",
+     "service": "checkout-api"
+    }
+   },
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Baseline tick1: rps 153, 5 pods, util 61%, p95 156ms, ~50 rps/pod at 100%. Formula suggests ~6 pods; util slightly above target, watch for sustained \u003e60%.",
+     "service": "search"
+    }
+   },
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Baseline tick1: rps 20, 9 pods, util 55%, p95 1525ms (within 6s SLO), ~4 rps/pod at 100%. Sheddable; no action needed.",
+     "service": "thumbnailer"
+    }
+   }
+  ],
+  "11": [
+   {
+    "name": "set_scaling",
+    "input": {
+     "desired": 26,
+     "expected_effect": "rps 949 spread over ~26 pods, util falls toward 60%, p95 and errors recover within 2-3 ticks as starting pods become ready",
+     "max": 32,
+     "min": 24,
+     "rationale": "Traffic jumped from 247 to 949 rps; at ~59 rps per pod at 100% and 0.60 target, about 27 pods are needed, and the 12-pod band is far too low.",
+     "service": "checkout-api"
+    }
+   },
+   {
+    "name": "escalate",
+    "input": {
+     "evidence": "rps 949 (up from 247 at tick 6), util 150%, p95 2971ms vs 300ms SLO, errors 56% vs 2%. Band capped at 12 pods; 5 pods still starting. Cluster has 22 free CPU, enough for about 15 more pods at 0.5 CPU each.",
+     "kind": "capacity_limit",
+     "service": "checkout-api",
+     "severity": "warn",
+     "suggested_action": "Watch checkout-api latency and errors. Confirm the 949 rps spike is real traffic and not a retry storm. The max band of 12 is too low for current load, so I am raising it to 32.",
+     "summary": "checkout-api SLO breach: rps tripled, p95 ~10x SLO, errors 56%."
+    }
+   },
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick11: rps spiked 247-\u003e949, SLO breach, errors 56%. Raised desired 26, band [24,32]. Per-pod ~59 rps at 100%. Escalation esc-1 filed (capacity_limit). Check whether spike is real traffic vs retry storm; resolve esc once p95\u003c300ms.",
+     "service": "checkout-api"
+    }
+   }
+  ],
+  "12": [
+   {
+    "name": "set_scaling",
+    "input": {
+     "desired": 0,
+     "expected_effect": "x",
+     "max": 0,
+     "min": 0,
+     "rationale": "x",
+     "service": "checkout-api"
+    }
+   },
+   {
+    "name": "set_scaling",
+    "input": {
+     "desired": 28,
+     "expected_effect": "rps 951 spread over ~28 pods, util falls toward 60-70%, errors and p95 recover within 2-3 ticks as the 12 starting pods become ready",
+     "max": 36,
+     "min": 26,
+     "rationale": "Load of 951 rps needs ~27 pods at 60% target util (classic formula agrees); cluster has 16 free CPU, enough for the extra pods; the earlier capacity_limit escalation looks stale.",
+     "service": "checkout-api"
+    }
+   },
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick12: rps 951 needs ~27 pods at 60% util. Set desired 28, band [26,36]. Accidentally sent a bogus 0/0/0 proposal (guard clamped, 2 scale-down-floor strikes); corrected same tick. Don't send placeholder values. Resolve esc-1 once p95\u003c300ms.",
+     "service": "checkout-api"
+    }
+   }
+  ],
+  "13": [
+   {
+    "name": "resolve_escalation",
+    "input": {
+     "id": "esc-1",
+     "reason": "checkout-api recovered: p95 163ms (SLO 300ms), errors 0.2% (SLO 2.0%), util 67% with 24 ready and 4 starting. Request rate 969 needs about 27 pods at 60%, so desired 28 is correct."
+    }
+   },
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "placeholder",
+     "service": "checkout-api"
+    }
+   },
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick13: recovered. rps 969 needs ~27 pods at 60%; desired 28, band [26,36]. esc-1 resolved (p95 163ms, errors 0.2%). Don't send placeholder values; keep band near desired/ready. Watch the 4 starting pods become ready.",
+     "service": "checkout-api"
+    }
+   }
+  ],
+  "21": [
+   {
+    "name": "set_scaling",
+    "input": {
+     "desired": 28,
+     "expected_effect": "Hold at about 58% util, p95 near 150ms.",
+     "max": 36,
+     "min": 26,
+     "rationale": "Current band and desired already match load; no change needed.",
+     "service": "checkout-api"
+    }
+   },
+   {
+    "name": "set_scaling",
+    "input": {
+     "desired": 6,
+     "expected_effect": "Hold at about 50% util, p95 near 150ms.",
+     "max": 12,
+     "min": 3,
+     "rationale": "Load steady at 151 rps; 6 pods is the right size.",
+     "service": "search"
+    }
+   }
+  ],
+  "25": [
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick25: calm. rps 945 needs ~27 at 60%; desired 28 band [26,36] fine. No change. Hold.",
+     "service": "checkout-api"
+    }
+   },
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick25: rps 146 needs ~5 at 60%; desired 6 band [3,12] fine. No change.",
+     "service": "search"
+    }
+   }
+  ],
+  "33": [
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick33: calm. checkout rps 949, 28 pods at 56% util, p95 153ms; needs ~27 at 60%, band [26,36] fine. Search rps 150, 6 pods at 50%, band [3,12] fine. Thumbnailer rps 20, 9 pods, p95 1.5s within 6s SLO. No change; hold.",
+     "service": "checkout-api"
+    }
+   },
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick33: calm. rps 150, 6 pods at 50% util, p95 151ms, needs ~5 at 60%. Band [3,12] fine. No change.",
+     "service": "search"
+    }
+   }
+  ],
+  "5": [
+   {
+    "name": "set_scaling",
+    "input": {
+     "desired": 6,
+     "expected_effect": "Search util drops toward 52-55% with 6 pods; p95 stays around 150ms.",
+     "max": 12,
+     "min": 3,
+     "rationale": "Search at 62% util against a 60% target with 154 rps; formula needs about 6 pods, so add one.",
+     "service": "search"
+    }
+   }
+  ],
+  "6": [
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick6: rps 247, 7 pods, util 59%, p95 154ms, errors 0.2%. Calm, formula ~7. No change; hold.",
+     "service": "checkout-api"
+    }
+   },
+   {
+    "name": "update_notes",
+    "input": {
+     "notes": "Tick6: rps 150, desired 6 (5 ready, 1 starting), util 60%, p95 155ms. Expect util to drop once starting pod ready. No change; watch sustained \u003e60%.",
+     "service": "search"
+    }
+   }
+  ]
+ },
+ "events": {
+  "0": [
+   {
+    "kind": "text",
+    "text": "Tick 0 is calm: all three services sit near their target utilization and within SLO, so I'm holding desired counts and narrowing the bands."
+   },
+   {
+    "kind": "text",
+    "text": "Tick 0: all three services are at or near their classic-formula counts and within SLO, so I kept desired counts (checkout-api 7, search 5, thumbnailer 9) and set bands of checkout-api [4,12], search [3,12], thumbnailer [2,15]. The guard accepted all three as proposed. I left a placeholder note on checkout-api that I should overwrite with something useful next tick."
+   }
+  ],
+  "1": [
+   {
+    "kind": "text",
+    "text": "All three services are within SLO and utilization is close to the 60% target, so I'm holding current settings and recording baselines in my notes."
+   },
+   {
+    "kind": "text",
+    "text": "All three services are within SLO with utilization near the 60% target, so I made no scaling changes this tick. Search is at 61% utilization against a formula suggestion of about 6 pods; I'm watching it rather than acting on a one-minute reading. I recorded baselines in notes for each service."
+   }
+  ],
+  "10": [
+   {
+    "kind": "text",
+    "text": "All three services are within SLO and near their target utilization, so I'm making no changes this tick.\n\n- **checkout-api:** 241 rps on 7 pods gives 57% utilization, p95 154ms, errors 0.2%. The formula wants about 7 pods, which matches.\n- **search:** 149 rps on 6 pods gives 50% utilization, p95 151ms, errors 0.2%. The formula wants about 5, so 6 leaves a small buffer; I'm keeping it to avoid flapping.\n- **thumbnailer:** 20 rps on 9 pods gives 57% utilization, p95 1532ms (inside its 6s SLO). It is sheddable and the formula wants about 9."
+   }
+  ],
+  "11": [
+   {
+    "kind": "text",
+    "text": "Checkout-api is in an SLO breach: rps jumped from 247 to 949 and p95 is 2971ms against a 300ms SLO. I raised desired to 26 with a band of [24,32], since about 27 pods are needed at the 0.60 target. The 12-pod max was the constraint, and the cluster has 22 free CPU, enough for the extra pods. I also filed a warn escalation (esc-1) and will check whether the spike is real traffic or a retry storm."
+   }
+  ],
+  "12": [
+   {
+    "kind": "text",
+    "text": "That last call was a mistake: I sent placeholder values (0/0/0) instead of a real proposal. I'm correcting it now with the intended settings."
+   },
+   {
+    "kind": "text",
+    "text": "I raised checkout-api to desired=28 with band [26,36]. At 951 rps and about 60 rps per pod, it needs roughly 27 pods at the 60% target, and the 12 pods already starting should bring utilization down. The cluster has 16 free CPU, so capacity is not the constraint, and the old capacity_limit escalation (esc-1) looks stale. I'll resolve it once p95 is back under 300ms.\n\nI also made an error: an early set_scaling call went out with placeholder values (0/0/0) instead of a real proposal. The guard clamped it and logged two scale-down-floor strikes against checkout-api. The corrected proposal went in the same tick, and I've noted it so it doesn't recur.\n\nsearch (6 pods, p95 151ms, util 51%) and thumbnailer (9 pods, sheddable, p95 well inside its 6s SLO) are calm, so I left them unchanged."
+   }
+  ],
+  "13": [
+   {
+    "kind": "text",
+    "text": "Tick 13: checkout-api has recovered (p95 163ms, errors 0.2%), so I resolved esc-1. Desired 28 with band [26,36] still matches the ~27 pods needed for 969 rps at 60% utilization, so I left it unchanged. Search (6 pods, 50% util) and thumbnailer (9 pods, p95 1532ms, inside its 6s SLO) are both fine with no changes.\n\nI accidentally wrote \"placeholder\" into checkout-api's notes, then overwrote it with the correct note in the same tick."
+   }
+  ],
+  "14": [
+   {
+    "kind": "text",
+    "text": "Tick 14 is calm, so I'm making no changes. checkout-api is at 976 rps on 28 pods (58% util, p95 154ms, errors 0.3%), which is right at target. search is at 147 rps on 6 pods (49% util, p95 151ms), slightly over the ~5 pods needed but within band and not worth a scale-down. thumbnailer is sheddable, at 20 rps with p95 1526ms, well within its 6s SLO."
+   }
+  ],
+  "15": [
+   {
+    "kind": "text",
+    "text": "No changes this tick. All three services are inside their SLOs and their current replica counts already match load at the target utilization.\n\n- **checkout-api:** 957 rps at about 60 rps/pod needs roughly 27 pods at 60% target. It has 28 ready, p95 is 153ms and errors are 0.3%, so the band [26,36] stays.\n- **search:** 149 rps at about 50 rps/pod needs about 5 pods at 60%. It has 6, p95 is 151ms and errors are 0.1%, so the band [3,12] stays.\n- **thumbnailer:** 20 rps needs about 8 pods at 60%. It has 9, and p95 of 1525ms is well inside its 6s SLO."
+   }
+  ],
+  "16": [
+   {
+    "kind": "text",
+    "text": "All three services are within SLO and utilization is near target, so I'm making no changes this tick. checkout-api is at 941 rps on 28 pods (56% util, p95 153ms, errors 0.1%), search at 148 rps on 6 pods (49%, p95 151ms), and thumbnailer at 20 rps on 9 pods (55%, p95 1526ms, inside its 6s SLO). The cluster has 14 CPU free and no pending pods."
+   }
+  ],
+  "17": [
+   {
+    "kind": "text",
+    "text": "All three services are inside SLO and near their targets, so I'm making no changes this tick.\n\n- **checkout-api:** 933 rps at 56% utilisation on 28 pods, p95 153ms, errors 0.2%. The target of 60% needs about 26 pods, so 28 with band [26,36] is right.\n- **search:** 146 rps at 49% on 6 pods, p95 151ms, errors 0.2%. The target needs about 5 to 6 pods, so the current setting holds.\n- **thumbnailer:** 20 rps at 56% on 9 pods, p95 1531ms against a 6000ms SLO. Sheddable, and the current count matches the target."
+   }
+  ],
+  "18": [
+   {
+    "kind": "text",
+    "text": "No changes this tick. All three services are inside SLO and their utilization is near target, so the current settings stay.\n\n- **checkout-api:** 938 rps at about 36 rps per pod (60% target) needs about 26 pods. It is running 28 with p95 153ms and 0.2% errors, and the band [26,36] covers that.\n- **search:** 147 rps needs about 5 pods at target. It is running 6 with p95 151ms and 0.1% errors, inside the [3,12] band.\n- **thumbnailer:** 20 rps on 9 pods gives 55% utilization, and p95 of 1526ms is well inside its 6s SLO. Sheddable, so no action."
+   }
+  ],
+  "19": [
+   {
+    "kind": "text",
+    "text": "No changes this tick. All three services are within SLO and their current replica counts match the load.\n\n- **checkout-api:** 949 rps at about 60 rps/pod needs roughly 27 pods at the 60% target. It is running 28 with p95 153ms and errors 0.2%, so it stays as is.\n- **search:** 151 rps at about 50 rps/pod needs about 6 pods. It is running 6 with p95 151ms and errors 0.2%.\n- **thumbnailer:** 20 rps at about 4 rps/pod needs about 9 pods. It is running 9, and p95 is about 1.5s against a 6s SLO."
+   }
+  ],
+  "2": [
+   {
+    "kind": "text",
+    "text": "All three services are inside SLO and utilization is near the 60% target. Checkout-api is at 58% with 7 pods, search is at 60% with 5 pods, and thumbnailer is well under its 6s p95 limit at 9 pods. Load is flat against tick 1, so I'm holding current settings and changing nothing."
+   }
+  ],
+  "20": [
+   {
+    "kind": "text",
+    "text": "All three services are at or near the classic target, so I'm holding current settings.\n\n- **checkout-api:** 959 rps at about 60 rps/pod (100% basis) needs about 27 pods at 60% target. Desired is 28, p95 153ms, errors 0.1%.\n- **search:** 153 rps at about 50 rps/pod needs about 6 pods. Desired is 6, p95 151ms, errors 0.2%.\n- **thumbnailer:** 20 rps at about 4 rps/pod needs about 9 pods. Desired is 9, sheddable and well within SLO.\n\nNo changes, no escalations."
+   }
+  ],
+  "21": [
+   {
+    "kind": "text",
+    "text": "All three services are inside SLO and sized correctly for current load, so I'm making no changes this tick.\n\n- **checkout-api:** 975 rps at 60% target needs about 27 pods; 28 are running, p95 154ms, errors 0.3%.\n- **search:** 151 rps needs about 6 pods; 6 are running, p95 151ms, errors 0.1%.\n- **thumbnailer:** 20 rps needs about 9 pods; 9 are running, p95 1526ms against a 6000ms SLO."
+   },
+   {
+    "kind": "text",
+    "text": "Tick 21: no scaling changes. checkout-api (28 pods, band 26–36) and search (6 pods, band 3–12) match current load, and thumbnailer (9 pods) is within its sheddable SLO. The guard accepted the proposals as submitted."
+   }
+  ],
+  "22": [
+   {
+    "kind": "text",
+    "text": "All three services are within SLO and sized correctly, so I'm making no changes this tick.\n\n- **checkout-api:** 955 rps at about 60 rps per pod and a 0.6 target needs about 27 pods; 28 is running with p95 153ms and errors 0.2%.\n- **search:** 153 rps needs about 6 pods; 6 are running with p95 151ms and errors 0.2%.\n- **thumbnailer:** 19 rps needs about 8 pods; 9 are running, and p95 of 1522ms is well inside its 6s SLO."
+   }
+  ],
+  "23": [
+   {
+    "kind": "text",
+    "text": "All three services are inside SLO and utilization is near target, so I'm holding current settings. checkout-api (968 rps, 28 pods, 58% util, p95 154ms) matches the ~27 pods needed at 60%. search (150 rps, 6 pods, 50% util, p95 151ms) and thumbnailer (20 rps, 9 pods, p95 1530ms against a 6000ms SLO) are also steady, and the cluster has 14 CPU free with nothing pending."
+   }
+  ],
+  "24": [
+   {
+    "kind": "text",
+    "text": "All three services are inside SLO and utilization is at or below target, so I'm leaving the settings unchanged this tick.\n\n- **checkout-api:** 935 rps at about 60 rps per pod needs roughly 26 pods at the 60% target. Desired is 28 with band [26,36], so I'm holding.\n- **search:** 147 rps needs about 5 pods at the 60% target. Desired is 6 with band [3,12], so I'm holding.\n- **thumbnailer:** 20 rps on 9 pods is well under target, and p95 of 1523ms sits within its 6000ms SLO. It is sheddable, so no action."
+   }
+  ],
+  "25": [
+   {
+    "kind": "text",
+    "text": "All three services are inside SLO and the snapshot shows no change in request rate, so I'm leaving every setting as is.\n\n- **checkout-api:** 945 rps at 60% target utilization needs about 27 pods, and 28 are running within the [26,36] band. p95 is 153ms against a 300ms SLO.\n- **search:** 146 rps needs about 5 pods at target, and 6 are running. p95 is 151ms against a 400ms SLO.\n- **thumbnailer:** 19 rps needs about 3 pods at target, versus 9 running. It is sheddable and p95 is 1522ms against a 6000ms SLO, so the extra pods are a minor waste I'll leave alone rather than risk churn."
+   },
+   {
+    "kind": "text",
+    "text": "No scaling changes this tick; all three services are within SLO and sized for current load. I refreshed the checkout-api and search notes to record that. Thumbnailer is over-provisioned (9 pods for about 3 needed), but it is sheddable and well within its SLO, so I left it alone."
+   }
+  ],
+  "26": [
+   {
+    "kind": "text",
+    "text": "Tick 26 is calm, so I'm making no scaling changes. Checkout-api needs about 27 pods at 956 rps and 60% target, and it has 28 with a [26,36] band. Search needs about 5 pods at 151 rps and has 6 in a [3,12] band. Thumbnailer needs about 9 pods at 20 rps and has 9 in a [2,15] band. All three are within SLO, and the cluster has 14 CPU free."
+   }
+  ],
+  "27": [
+   {
+    "kind": "text",
+    "text": "Tick 27: all three services are calm and inside SLO, so I'm making no changes.\n\n- **checkout-api:** 935 rps at 56% utilization on 28 pods, p95 153ms against a 300ms SLO. The band [26,36] covers the roughly 26 pods needed at 60% target.\n- **search:** 153 rps at 51% on 6 pods, p95 151ms against a 400ms SLO. The band [3,12] is comfortable for the roughly 5 pods needed.\n- **thumbnailer:** 21 rps at 57% on 9 pods, p95 1534ms against a 6000ms SLO. Sheddable, and the 9 pods match the ~9 needed."
+   }
+  ],
+  "28": [
+   {
+    "kind": "text",
+    "text": "All three services are calm and within SLO, and the replica counts match the load. Checkout-api at 969 rps needs about 27 pods at the 60% target, and it has 28 in a [26,36] band. Search at 148 rps needs about 5 and has 6 in [3,12]. Thumbnailer at 20 rps needs about 8 and has 9 in [2,15]. No changes this tick."
+   }
+  ],
+  "29": [
+   {
+    "kind": "text",
+    "text": "All three services are within SLO and near target utilization, so I'm leaving settings unchanged.\n\n- **checkout-api:** 945 rps needs about 27 pods at the 60% target; 28 desired sits inside the [26,36] band. p95 153ms, errors 0.1%.\n- **search:** 154 rps needs about 6 pods at target; 6 desired is correct. p95 151ms, errors 0.2%.\n- **thumbnailer:** 20 rps needs about 9 pods at target; 9 desired matches. p95 1531ms is well under its 6s SLO."
+   }
+  ],
+  "3": [
+   {
+    "kind": "text",
+    "text": "All three services are calm and the current replica counts match the load. checkout-api needs about 7 pods (246 rps ÷ 36 rps per pod at target), search about 5 (147 rps ÷ 30), and thumbnailer about 9 (20 rps ÷ 2.4), with p95 and errors well inside SLO. No changes this tick; I'll keep watching for sustained search utilization above 60%."
+   }
+  ],
+  "30": [
+   {
+    "kind": "text",
+    "text": "All three services are inside SLO and at or near target utilization, so I'm making no changes this tick.\n\n- **checkout-api:** 975 rps at about 60 rps/pod (100% basis) and 60% target needs roughly 27 pods; 28 is correct, and p95 is 154ms against a 300ms SLO.\n- **search:** 153 rps needs about 5 pods at 60%; 6 is correct, and p95 is 151ms against a 400ms SLO.\n- **thumbnailer:** 20 rps needs about 9 pods at 60%; 9 is correct, and p95 is 1530ms against a 6000ms SLO.\n\nCluster has 14 CPU free and no pending pods, so there is no capacity pressure."
+   }
+  ],
+  "31": [
+   {
+    "kind": "text",
+    "text": "Tick 31 is calm, so I'm making no changes. Checkout-api (935 rps, 56% util, p95 153ms) and search (153 rps, 51% util, p95 151ms) are both within SLO and close to what the 60% target needs. Thumbnailer is over-provisioned at 9 pods for 20 rps, but it is sheddable, well within its 6s SLO, and not worth churning."
+   }
+  ],
+  "32": [
+   {
+    "kind": "text",
+    "text": "All three services are calm and within SLO, and each is sized close to what its current request rate needs, so I'm making no changes this tick.\n\n- **checkout-api:** 946 rps needs about 27 pods at 60% target utilization; 28 are running (band [26,36]), p95 153ms against a 300ms SLO.\n- **search:** 154 rps needs about 6 pods; 6 are running (band [3,12]), p95 151ms against a 400ms SLO.\n- **thumbnailer:** 20 rps needs about 9 pods; 9 are running (band [2,15]), p95 1525ms against a 6000ms SLO."
+   }
+  ],
+  "33": [
+   {
+    "kind": "text",
+    "text": "Tick 33 is calm, so I'm holding all three services. Checkout-api (949 rps, 56% util, p95 153ms) and search (150 rps, 50% util, p95 151ms) are both inside SLO with replica counts that match load at the 60% target. Thumbnailer (20 rps, p95 1528ms) is within its 6s SLO and is sheddable, so no change."
+   },
+   {
+    "kind": "text",
+    "text": "No scaling changes this tick. All three services are within SLO and their replica counts match current load at the 60% target, so I left the settings as they are. I updated my notes for checkout-api and search."
+   }
+  ],
+  "34": [
+   {
+    "kind": "text",
+    "text": "Tick 34 is calm, so I'm making no changes. Checkout-api is at 958 rps on 28 pods (57% util, p95 153ms) and search is at 153 rps on 6 pods (51%, p95 151ms), both well inside SLO and inside their bands. Thumbnailer is at 20 rps with p95 1.5s, under its 6s SLO. The cluster has 14 CPU free and nothing pending."
+   }
+  ],
+  "35": [
+   {
+    "kind": "text",
+    "text": "Tick 35 is calm, so I'm holding all three services. Checkout-api runs 28 pods at 58% utilization with p95 154ms against a 300ms SLO, search runs 6 pods at 50% with p95 151ms against 400ms, and thumbnailer runs 9 pods with p95 1.5s against 6s. Each stays inside its band and no errors or dependency signals are present, so no changes."
+   }
+  ],
+  "4": [
+   {
+    "kind": "text",
+    "text": "All three services are inside SLO, with utilization at or near the 60% target and flat request rates compared with earlier ticks. Checkout-api (7 pods, p95 154ms), search (5 pods, p95 155ms) and thumbnailer (9 pods, p95 1.5s against a 6s SLO) need no change, so I'm leaving their settings as they are. Search is sitting right at 60% utilization, so I'll keep watching it for sustained overload."
+   }
+  ],
+  "5": [
+   {
+    "kind": "text",
+    "text": "Tick 5: checkout-api and thumbnailer are within target and SLO, so I left them alone. Search is at 62% utilization against a 60% target with 154 rps, so I proposed 6 replicas (up from 5) with band [3,12]. The guard will apply it when this tick finishes."
+   }
+  ],
+  "6": [
+   {
+    "kind": "text",
+    "text": "All three services are steady and close to their targets, so I'm making no changes this tick.\n\n- **checkout-api:** 247 rps on 7 pods gives 59% utilization and 154ms p95, well inside the 300ms SLO. The formula also lands at about 7 pods.\n- **search:** 150 rps at 60% utilization with p95 155ms. Desired is 6 with 5 ready, and the one starting pod should bring utilization down as expected.\n- **thumbnailer:** 20 rps on 9 pods at 56% utilization, p95 1529ms against a 6s SLO. Sheddable, and 9 pods is what the formula asks for."
+   },
+   {
+    "kind": "text",
+    "text": "No scaling changes this tick. All three services are within SLO and their pod counts match the formula, so I've left the current settings in place and updated my notes."
+   }
+  ],
+  "7": [
+   {
+    "kind": "text",
+    "text": "All three services are inside SLO and no change is needed. Checkout-api (7 pods, p95 153ms, errors 0.3%) and search (6 pods, p95 151ms, errors 0.1%) are both at or slightly above what the formula wants, and thumbnailer (9 pods, p95 1532ms against a 6000ms SLO) is in line with its target. Holding all three; the cluster has 24.5 CPU free, so no capacity pressure."
+   }
+  ],
+  "8": [
+   {
+    "kind": "text",
+    "text": "All three services are inside SLO and the formula agrees with current replica counts, so I'm making no changes this tick.\n\n- **checkout-api:** 235 rps at 56% utilisation across 7 pods, p95 153ms, errors 0.1%. The formula wants about 7.\n- **search:** 153 rps at 51% across 6 pods, p95 151ms, errors 0.2%. The formula wants about 6.\n- **thumbnailer:** 20 rps across 9 pods, p95 1529ms (well inside the 6s SLO). Sheddable, so no action."
+   }
+  ],
+  "9": [
+   {
+    "kind": "text",
+    "text": "All three services are inside SLO and near target utilization, so I'm making no changes this tick.\n\n- **checkout-api:** 240 rps on 7 pods gives 57% utilization and p95 153ms. The formula wants about 7 pods, so it holds.\n- **search:** 154 rps on 6 pods gives 51% utilization and p95 151ms. That is comfortably under the 60% target.\n- **thumbnailer:** 20 rps on 9 pods gives 56% utilization. It is sheddable and well inside its 6s SLO."
+   }
+  ]
+ },
+ "usage": {
+  "0": {
+   "input_tokens": 15847,
+   "output_tokens": 1237,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "1": {
+   "input_tokens": 9929,
+   "output_tokens": 884,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "10": {
+   "input_tokens": 4607,
+   "output_tokens": 489,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "11": {
+   "input_tokens": 16356,
+   "output_tokens": 1359,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "12": {
+   "input_tokens": 23710,
+   "output_tokens": 1504,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "13": {
+   "input_tokens": 15993,
+   "output_tokens": 869,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "14": {
+   "input_tokens": 4788,
+   "output_tokens": 318,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "15": {
+   "input_tokens": 4788,
+   "output_tokens": 453,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "16": {
+   "input_tokens": 4788,
+   "output_tokens": 276,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "17": {
+   "input_tokens": 4687,
+   "output_tokens": 462,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "18": {
+   "input_tokens": 4581,
+   "output_tokens": 497,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "19": {
+   "input_tokens": 4581,
+   "output_tokens": 411,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "2": {
+   "input_tokens": 4742,
+   "output_tokens": 201,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "20": {
+   "input_tokens": 4581,
+   "output_tokens": 468,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "21": {
+   "input_tokens": 10269,
+   "output_tokens": 890,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "22": {
+   "input_tokens": 4710,
+   "output_tokens": 373,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "23": {
+   "input_tokens": 4710,
+   "output_tokens": 263,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "24": {
+   "input_tokens": 4710,
+   "output_tokens": 367,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "25": {
+   "input_tokens": 10227,
+   "output_tokens": 814,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "26": {
+   "input_tokens": 4629,
+   "output_tokens": 279,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "27": {
+   "input_tokens": 4500,
+   "output_tokens": 382,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "28": {
+   "input_tokens": 4500,
+   "output_tokens": 334,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "29": {
+   "input_tokens": 4500,
+   "output_tokens": 401,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "3": {
+   "input_tokens": 4759,
+   "output_tokens": 341,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "30": {
+   "input_tokens": 4500,
+   "output_tokens": 475,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "31": {
+   "input_tokens": 4500,
+   "output_tokens": 394,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "32": {
+   "input_tokens": 4500,
+   "output_tokens": 421,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "33": {
+   "input_tokens": 9714,
+   "output_tokens": 687,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "34": {
+   "input_tokens": 4591,
+   "output_tokens": 315,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "35": {
+   "input_tokens": 4591,
+   "output_tokens": 289,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "4": {
+   "input_tokens": 4776,
+   "output_tokens": 284,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "5": {
+   "input_tokens": 10171,
+   "output_tokens": 561,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "6": {
+   "input_tokens": 10097,
+   "output_tokens": 787,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "7": {
+   "input_tokens": 4607,
+   "output_tokens": 352,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "8": {
+   "input_tokens": 4607,
+   "output_tokens": 403,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  },
+  "9": {
+   "input_tokens": 4607,
+   "output_tokens": 370,
+   "cache_read_tokens": 0,
+   "latency_ms": 0,
+   "advisor_consults": 0
+  }
+ },
+ "errors": {}
+}

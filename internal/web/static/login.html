@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · Ballast</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<form class="center-card" id="login" autocomplete="on">
+  <h1>Ballast</h1>
+  <p>An LLM in the autoscaling loop — with a deterministic guard it can't talk its way past.</p>
+  <div class="field">
+    <label for="password">Demo password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+  </div>
+  <div id="err" class="error-box hidden" role="alert"></div>
+  <button class="btn primary" type="submit" id="submit">Sign in</button>
+  <p class="small muted" style="margin:14px 0 0">Agents: send <code>Authorization: Bearer &lt;password&gt;</code> instead, and start at <a href="/llms.txt">/llms.txt</a>.</p>
+</form>
+<script>
+(function () {
+  var form = document.getElementById('login');
+  var err = document.getElementById('err');
+  var btn = document.getElementById('submit');
+  form.addEventListener('submit', async function (ev) {
+    ev.preventDefault();
+    err.classList.add('hidden');
+    btn.disabled = true;
+    try {
+      var res = await fetch('/api/login', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: document.getElementById('password').value })
+      });
+      if (res.ok) { window.location.href = '/'; return; }
+      var msg = res.status === 401 ? 'Wrong password.' : 'Sign-in failed (' + res.status + ').';
+      try { var d = await res.json(); if (d && d.error && res.status !== 401) msg = d.error; } catch (_) {}
+      err.textContent = msg;
+    } catch (e) {
+      err.textContent = 'Network error: ' + e.message;
+    }
+    err.classList.remove('hidden');
+    btn.disabled = false;
+  });
+})();
+</script>
+</body>
+</html>
